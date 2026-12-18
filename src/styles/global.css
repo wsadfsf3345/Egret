@@ -275,6 +275,12 @@ kbd {
   border-color: transparent;
   color: var(--text-1);
 }
+.word-wrap-toggle.active,
+.word-wrap-toggle.active:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: #9ecbff;
+}
 
 .btn-sm {
   height: 23px;
@@ -2756,6 +2762,12 @@ textarea.text-input {
 .response-tabs .btn-ghost:hover {
   color: var(--text-1);
 }
+.response-tabs .btn-ghost.word-wrap-toggle.active,
+.response-tabs .btn-ghost.word-wrap-toggle.active:hover {
+  color: #9ecbff;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
 
 .response-content {
   flex: 1;
@@ -2879,6 +2891,11 @@ textarea.text-input {
   white-space: pre;
   tab-size: 2;
   user-select: text;
+}
+.response-pre.wrap {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .response-large {
   padding: 0;
@@ -3094,6 +3111,23 @@ textarea.text-input {
 .statusbar-item svg {
   flex: none;
   opacity: 0.85;
+}
+.statusbar-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text-3);
+  font-size: inherit;
+}
+.statusbar-toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-1);
+}
+.statusbar-toggle.active {
+  color: var(--text-1);
+}
+.statusbar-toggle.active svg {
+  color: #8ab4ff;
+  opacity: 1;
 }
 .statusbar-method {
   font-family: var(--font-mono);
@@ -3657,6 +3691,14 @@ textarea.text-input {
   font-size: 11.5px;
   white-space: pre;
   border-radius: 0;
+}
+.md-preview.wrap pre code {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.md-preview.wrap pre {
+  overflow-x: hidden;
 }
 .md-preview table {
   width: 100%;

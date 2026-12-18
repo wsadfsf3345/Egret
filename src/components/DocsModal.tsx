@@ -4,7 +4,7 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeSlug from 'rehype-slug';
 import remarkGfm from 'remark-gfm';
 import clsx from 'clsx';
-import { BookOpen, Code2, Copy, Download, Eye, Info } from 'lucide-react';
+import { BookOpen, Code2, Copy, Download, Eye, Info, WrapText } from 'lucide-react';
 import type { DocsScope } from '../types';
 import { generateDocs } from '../lib/docs';
 import { downloadText, fileStamp, safeFilename } from '../lib/download';
@@ -29,6 +29,8 @@ export function DocsModal() {
 
   const open = dialog?.type === 'docs';
   const scope: DocsScope | null = dialog?.type === 'docs' ? dialog.scope : null;
+  const wordWrap = useAppStore((state) => state.wordWrap);
+  const toggleWordWrap = useAppStore((state) => state.toggleWordWrap);
 
   const [includeCurl, setIncludeCurl] = useState(true);
   const [resolveVariables, setResolveVariables] = useState(false);
@@ -146,6 +148,15 @@ export function DocsModal() {
           {resolveVariables && <span className="warn-text">（将写入实际变量值）</span>}
         </label>
         <div className="toolbar-spacer" />
+        <button
+          type="button"
+          className={clsx('btn btn-sm word-wrap-toggle', wordWrap && 'active')}
+          onClick={toggleWordWrap}
+          title={`自动换行：${wordWrap ? '开' : '关'}（Alt+Z 切换）`}
+          aria-pressed={wordWrap}
+        >
+          <WrapText size={12} /> 自动换行
+        </button>
         <button type="button" className="btn btn-sm" onClick={() => void handleCopy()}>
           <Copy size={12} /> 复制 Markdown
         </button>
@@ -156,7 +167,7 @@ export function DocsModal() {
 
       <div className="docs-content">
         {tab === 'preview' ? (
-          <div className="md-preview scroll-pane" onClick={onPreviewClick}>
+          <div className={clsx('md-preview scroll-pane', wordWrap && 'wrap')} onClick={onPreviewClick}>
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeSlug, [rehypeHighlight, { detect: false, ignoreMissing: true }]]}

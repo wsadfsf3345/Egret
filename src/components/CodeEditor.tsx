@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { buildEditorExtensions, type EditorLanguage } from '../lib/editorExtensions';
 import { egretCodeMirrorTheme } from '../lib/editorTheme';
 import type { JsonKeyHint } from '../lib/jsonCompletion';
+import { useAppStore } from '../store/useAppStore';
 
 export interface CodeEditorProps {
   value: string;
@@ -32,9 +33,10 @@ export function CodeEditor({
   autoFocus,
   ariaLabel,
 }: CodeEditorProps) {
+  const wordWrap = useAppStore((state) => state.wordWrap);
   const extensions = useMemo(
-    () => buildEditorExtensions(language, { readOnly, lint, getJsonHints }),
-    [language, readOnly, lint, getJsonHints],
+    () => buildEditorExtensions(language, { readOnly, lint, getJsonHints, wordWrap }),
+    [language, readOnly, lint, getJsonHints, wordWrap],
   );
 
   return (
@@ -81,7 +83,11 @@ export interface ReadonlyCodeProps {
 
 /** Read-only CodeMirror viewer used for responses, generated code and docs source. */
 export function ReadonlyCode({ value, language, className, ariaLabel, fold = true }: ReadonlyCodeProps) {
-  const extensions = useMemo(() => buildEditorExtensions(language, { readOnly: true }), [language]);
+  const wordWrap = useAppStore((state) => state.wordWrap);
+  const extensions = useMemo(
+    () => buildEditorExtensions(language, { readOnly: true, wordWrap }),
+    [language, wordWrap],
+  );
   return (
     <div className={clsx('code-editor-host', className)} data-language={language}>
       <CodeMirror

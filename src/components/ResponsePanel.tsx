@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Server,
+  WrapText,
 } from 'lucide-react';
 import type { WireSuccess } from '../types';
 import { codeGenerators } from '../lib/codegen';
@@ -67,6 +68,8 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
   const response = useResponse(requestId);
   const clearResponse = useAppStore((state) => state.clearResponse);
   const toast = useAppStore((state) => state.toast);
+  const wordWrap = useAppStore((state) => state.wordWrap);
+  const toggleWordWrap = useAppStore((state) => state.toggleWordWrap);
   const request = workspace?.requests[requestId];
 
   const [tab, setTab] = useState<ResponseTab>('body');
@@ -191,6 +194,17 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
           );
         })}
         <div className="toolbar-spacer" />
+        {(tab === 'body' || tab === 'code') && (
+          <button
+            type="button"
+            className={clsx('btn btn-sm btn-ghost word-wrap-toggle', wordWrap && 'active')}
+            onClick={toggleWordWrap}
+            title={`自动换行：${wordWrap ? '开' : '关'}（Alt+Z 切换）`}
+            aria-pressed={wordWrap}
+          >
+            <WrapText size={12} /> 自动换行
+          </button>
+        )}
         {tab === 'body' && data && data.bodyKind === 'json' && bodyText.length <= HUGE_TEXT_LIMIT && (
           <div className="segmented" title="切换 JSON 显示方式">
             <button type="button" className={clsx(bodyView === 'pretty' && 'active')} onClick={() => setBodyView('pretty')}>
@@ -233,6 +247,7 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
             htmlPreview={htmlPreview}
             pretty={pretty}
             bodyText={bodyText}
+            wordWrap={wordWrap}
           />
         )}
 
@@ -330,6 +345,7 @@ function ResponseBodyView({
   htmlPreview,
   pretty,
   bodyText,
+  wordWrap,
 }: {
   loading: boolean;
   error: string | null;
@@ -338,6 +354,7 @@ function ResponseBodyView({
   htmlPreview: boolean;
   pretty: string | null;
   bodyText: string;
+  wordWrap: boolean;
 }) {
   if (loading) {
     return (
@@ -421,7 +438,7 @@ function ResponseBodyView({
         <div className="tab-hint">
           <AlertTriangle size={12} /> 响应体较大（{formatBytes(data.size)}），已停用代码高亮以保证性能，显示原始文本。
         </div>
-        <pre className="response-pre">{bodyText}</pre>
+        <pre className={clsx('response-pre', wordWrap && 'wrap')}>{bodyText}</pre>
       </div>
     );
   }
@@ -439,7 +456,7 @@ function ResponseBodyView({
         )}
         {textSize > LARGE_TEXT_LIMIT ? (
           <div className="response-large scroll-pane">
-            <pre className="response-pre">{content}</pre>
+            <pre className={clsx('response-pre', wordWrap && 'wrap')}>{content}</pre>
           </div>
         ) : (
           <ReadonlyCode value={content} language={parseFailed ? 'text' : 'json'} ariaLabel="JSON 响应" />
@@ -456,7 +473,7 @@ function ResponseBodyView({
   if (textSize > LARGE_TEXT_LIMIT && language !== 'html') {
     return (
       <div className="response-large scroll-pane">
-        <pre className="response-pre">{bodyText}</pre>
+        <pre className={clsx('response-pre', wordWrap && 'wrap')}>{bodyText}</pre>
       </div>
     );
   }

@@ -51,6 +51,11 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const state = useAppStore.getState();
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'KeyZ') {
+        event.preventDefault();
+        if (!event.repeat) state.toggleWordWrap();
+        return;
+      }
       if (state.dialog) return;
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n') {
         const target = event.target as HTMLElement | null;

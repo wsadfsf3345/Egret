@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import GithubSlugger from 'github-slugger';
 import type { CompletionContext } from '@codemirror/autocomplete';
+import { EditorView } from '@codemirror/view';
 import {
   createInitialState,
   createRequest,
@@ -11,6 +12,7 @@ import {
 } from '../defaults';
 import { curlGenerator } from '../codegen';
 import { generateDocs } from '../docs';
+import { buildEditorExtensions } from '../editorExtensions';
 import {
   buildCollectionExport,
   buildRequestExport,
@@ -575,6 +577,18 @@ describe('JSON 补全', () => {
     const valResult = run(valDoc, valDoc.length);
     expect(valResult.from).toBe(valDoc.length - 2);
     expect(valResult.options.map((o) => o.label)).toEqual(['true', 'false', 'null']);
+  });
+});
+
+describe('自动换行', () => {
+  it('按开关启用或移除 CodeMirror lineWrapping 扩展', () => {
+    for (const language of ['json', 'xml', 'html', 'markdown', 'text'] as const) {
+      expect(buildEditorExtensions(language, { wordWrap: true })).toContain(EditorView.lineWrapping);
+      expect(buildEditorExtensions(language, { wordWrap: false })).not.toContain(EditorView.lineWrapping);
+      expect(buildEditorExtensions(language)).not.toContain(EditorView.lineWrapping);
+    }
+    expect(buildEditorExtensions('json', { readOnly: true, wordWrap: true })).toContain(EditorView.lineWrapping);
+    expect(buildEditorExtensions('json', { readOnly: true })).not.toContain(EditorView.lineWrapping);
   });
 });
 

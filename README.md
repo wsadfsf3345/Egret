@@ -1,6 +1,6 @@
 # Egret API Studio
 
-当前版本：`v0.0.2-workspace-theme.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
+当前版本：`v0.0.2-word-wrap.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
 
 硬核 IDE 风格的浏览器 API 调试扩展（Chrome / Edge，Manifest V3）。  
 在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与等效 cURL 命令。
@@ -33,6 +33,7 @@
   - HTML 沙箱 iframe 预览（`sandbox=""`，禁用脚本）与源码切换
   - 图片内联预览（棋盘格背景）；二进制响应十六进制转储
   - 纯文本 / 代码 / JSON / XML / HTML / JS / CSS / Markdown 语法高亮（CodeMirror 6）
+  - 自动换行：请求体、响应体、生成代码、请求说明、Markdown 预览/源码及大响应纯文本默认软换行，可通过状态栏开关、各工具栏按钮或 `Alt + Z` 随时开启/关闭
   - 大响应保护：> 300 KB 停用高亮、> 1.5 MB 改为纯 `<pre>`、超过 8 MB 截断并标记
   - 响应体复制与下载（按 MIME 推断扩展名）
 - **JSON 补全**（请求体 JSON 编辑器）：
@@ -105,6 +106,12 @@ npm run icons   # scripts/generate-icons.mjs 使用 sharp 从矢量源生成 16/
 - **应用**：打开设置（占位侧边栏）、新建请求（`Ctrl + N`，创建后自动进入行内重命名并打开）、关闭当前请求标签、新建根文件夹（自动进入行内重命名）、新建浏览器标签页（通过 `chrome.tabs.create` 打开新的扩展页面，非扩展环境退化为 `window.open`）。
 - **编辑**：撤销、恢复、复制、粘贴，仅作用于当前聚焦的文本输入框或 CodeMirror 编辑器；没有可编辑目标或剪贴板被拒绝时会 toast 提示。
 - **帮助**：关于，打开右侧「关于」侧边栏；可点击关闭按钮或按 `Esc` 关闭。打开任意标题栏下拉菜单后也可按 `Esc` 关闭。
+
+### 自动换行
+
+- 默认开启：请求体（JSON / XML / HTML / 纯文本）、响应体、生成代码、请求说明、Markdown 文档预览/源码以及大响应纯文本会自动软换行，避免长行横向溢出。
+- 随时开关：状态栏右侧的「自动换行：开/关」按钮、请求体 / 响应 / 文档工具栏中的「自动换行」按钮，或全局快捷键 `Alt + Z`。
+- 开关状态保存在本地存储中，刷新或重新打开扩展后保持。
 
 ### 工作区与请求
 
@@ -208,7 +215,7 @@ Egret/
 
 ### 数据持久化
 
-- Zustand persist 键：`egret-api-studio-v1`，仅持久化 `workspaces` 与 `activeWorkspaceId`；响应、弹窗、toast 等临时状态不持久化。
+- Zustand persist 键：`egret-api-studio-v1`，仅持久化 `workspaces`、`activeWorkspaceId` 与 `wordWrap`（自动换行开关）；响应、弹窗、toast 等临时状态不持久化。
 - 扩展内写入 `chrome.storage.local`；普通网页环境退化为 `localStorage`。
 - 分栏布局保存在 `localStorage`：`egret-layout-explorer`（资源管理器宽度）、`egret-layout-main-h`（水平分割）、`egret-layout-main-v`（窄窗口垂直分割）。
 - 请求体中的文件以 Base64 保存在对应请求的 `form` 项或 `binary` 字段中，会随工作区一起导出；注意不要导入来源不明的超大工作区文件。

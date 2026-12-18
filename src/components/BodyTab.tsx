@@ -6,6 +6,7 @@ import {
   File as FileIcon,
   FileUp,
   Plus,
+  WrapText,
   X,
   XCircle,
 } from 'lucide-react';
@@ -50,6 +51,8 @@ export function BodyTab({ request, requestId }: BodyTabProps) {
   const setBodyType = useAppStore((state) => state.setBodyType);
   const setRequestBody = useAppStore((state) => state.setRequestBody);
   const toast = useAppStore((state) => state.toast);
+  const wordWrap = useAppStore((state) => state.wordWrap);
+  const toggleWordWrap = useAppStore((state) => state.toggleWordWrap);
   const response = useResponse(requestId);
   const body = request.body;
 
@@ -114,6 +117,17 @@ export function BodyTab({ request, requestId }: BodyTabProps) {
         </div>
         <span className="body-type-hint">{currentOption.hint}</span>
         <div className="toolbar-spacer" />
+        {(body.type === 'json' || body.type === 'xml' || body.type === 'html' || body.type === 'text') && (
+          <button
+            type="button"
+            className={clsx('btn btn-sm word-wrap-toggle', wordWrap && 'active')}
+            onClick={toggleWordWrap}
+            title={`自动换行：${wordWrap ? '开' : '关'}（Alt+Z 切换）`}
+            aria-pressed={wordWrap}
+          >
+            <WrapText size={12} /> 自动换行
+          </button>
+        )}
         {body.type === 'json' && (
           <>
             {jsonState &&

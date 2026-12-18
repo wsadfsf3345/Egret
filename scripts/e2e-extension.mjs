@@ -151,7 +151,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.2') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.2-word-wrap.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -220,6 +220,43 @@ try {
   check((await urlInput.inputValue()).includes('added=yes'), '参数表新增行实时同步到 URL 输入框');
   await page.screenshot({ path: join(shotsDir, '01-echo-response.png') });
 
+  /* ---------------- Auto word wrap toggle ------------------------- */
+  const statusWrap = page.locator('.statusbar-toggle');
+  const responseWrapState = async () => {
+    const cm = page.locator('.response-content .cm-content').first();
+    return {
+      attr: await statusWrap.getAttribute('data-word-wrap'),
+      text: (await statusWrap.innerText()).trim(),
+      wrappedCount: await page.locator('.response-content .cm-content.cm-lineWrapping').count(),
+      whiteSpace: await cm.evaluate((el) => getComputedStyle(el).whiteSpace).catch(() => ''),
+    };
+  };
+  const wrapOn = await responseWrapState();
+  check(
+    wrapOn.attr === 'on' &&
+      wrapOn.text.includes('自动换行：开') &&
+      wrapOn.wrappedCount > 0 &&
+      wrapOn.whiteSpace === 'break-spaces',
+    `默认开启自动换行且响应 CodeMirror 启用行换行（${wrapOn.whiteSpace}）`,
+  );
+  await page.locator('.response-tabs .word-wrap-toggle').click();
+  await page.waitForTimeout(200);
+  const wrapOff = await responseWrapState();
+  check(
+    wrapOff.attr === 'off' &&
+      wrapOff.text.includes('自动换行：关') &&
+      wrapOff.wrappedCount === 0 &&
+      wrapOff.whiteSpace === 'pre',
+    `响应工具栏可关闭自动换行，状态栏开关同步（${wrapOff.whiteSpace}）`,
+  );
+  await page.keyboard.press('Alt+Z');
+  await page.waitForTimeout(200);
+  const wrapRestored = await responseWrapState();
+  check(
+    wrapRestored.attr === 'on' && wrapRestored.wrappedCount > 0,
+    'Alt+Z 快捷键可随时重新开启自动换行',
+  );
+
   /* ---------------- JSON body + POST + response key completion ---- */
   await page.locator('.tree-request-row', { hasText: '创建文章' }).click();
   await page.waitForTimeout(300);
@@ -228,6 +265,27 @@ try {
   await page.getByRole('tab', { name: /请求体/ }).click();
   await page.waitForTimeout(200);
   check(await page.locator('.body-status.valid').isVisible(), '示例 JSON 请求体显示为合法');
+  const bodyWrapBtn = page.locator('.body-toolbar .word-wrap-toggle');
+  check(
+    (await bodyWrapBtn.getAttribute('aria-pressed')) === 'true' &&
+      (await page.locator('.body-raw-wrap .cm-content.cm-lineWrapping').count()) === 1,
+    '请求体编辑器启用自动换行且工具栏开关处于选中态',
+  );
+  await bodyWrapBtn.click();
+  await page.waitForTimeout(200);
+  check(
+    (await bodyWrapBtn.getAttribute('aria-pressed')) === 'false' &&
+      (await page.locator('.body-raw-wrap .cm-content.cm-lineWrapping').count()) === 0 &&
+      (await statusWrap.getAttribute('data-word-wrap')) === 'off',
+    '请求体工具栏可关闭自动换行并同步状态栏',
+  );
+  await bodyWrapBtn.click();
+  await page.waitForTimeout(200);
+  check(
+    (await bodyWrapBtn.getAttribute('aria-pressed')) === 'true' &&
+      (await page.locator('.body-raw-wrap .cm-content.cm-lineWrapping').count()) === 1,
+    '请求体工具栏可重新开启自动换行',
+  );
   await page.getByRole('button', { name: /^发送/ }).click();
   await page.waitForTimeout(1200);
   check(echoRequests.some((r) => r.method === 'POST' && r.body.includes('Egret API Studio')), 'POST JSON 请求体到达 mock 服务器');
@@ -355,6 +413,26 @@ try {
   check(tocHrefs.length === 7 && missingAnchors.length === 0, `文档目录 ${tocHrefs.length} 个锚点全部可定位（缺失: ${missingAnchors.join(',') || '无'}）`);
   check((await page.locator('.md-preview pre code.hljs').count()) > 0, '代码块语法高亮生效');
   check((await page.locator('.md-preview').innerText()).includes('top-secret-token') === false, '文档默认不包含敏感变量明文');
+  const docsWrapBtn = page.locator('.docs-toolbar .word-wrap-toggle');
+  check(
+    (await page.locator('.md-preview.wrap').count()) === 1 && (await docsWrapBtn.getAttribute('aria-pressed')) === 'true',
+    '文档预览启用自动换行且工具栏开关处于选中态',
+  );
+  await docsWrapBtn.click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.md-preview.wrap').count()) === 0 &&
+      (await docsWrapBtn.getAttribute('aria-pressed')) === 'false' &&
+      (await statusWrap.getAttribute('data-word-wrap')) === 'off',
+    '文档弹窗可关闭自动换行并同步状态栏',
+  );
+  await docsWrapBtn.click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.md-preview.wrap').count()) === 1 &&
+      (await statusWrap.getAttribute('data-word-wrap')) === 'on',
+    '文档弹窗可重新开启自动换行',
+  );
   // Click the first TOC link and ensure page scroll position moves.
   const beforeScroll = await page.locator('.md-preview').evaluate((el) => el.scrollTop);
   await page.locator('.md-preview a[href^="#"]').nth(1).click();
@@ -436,6 +514,9 @@ try {
   await page.locator('.tree-rename-input').fill('Mock 详情');
   await page.locator('.tree-rename-input').press('Enter');
   await page.waitForTimeout(500);
+  await page.locator('.statusbar-toggle').click();
+  await page.waitForTimeout(200);
+  check((await page.locator('.statusbar-toggle').getAttribute('data-word-wrap')) === 'off', '刷新前关闭自动换行以便验证持久化');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.workbench');
   await page.waitForTimeout(800);
@@ -443,6 +524,14 @@ try {
   check((await page.locator('.tree-label', { hasText: 'Mock 详情' }).count()) === 1, '刷新后重命名的请求仍存在');
   const activeEnvLabel = await page.locator('.env-switch .titlebar-btn-label').innerText();
   check(activeEnvLabel.includes('Mock 环境'), `刷新后当前环境保持为 Mock 环境（${activeEnvLabel}）`);
+  const persistedWrap = await page.locator('.statusbar-toggle').getAttribute('data-word-wrap');
+  check(persistedWrap === 'off', `刷新后自动换行开关状态保持为关闭（${persistedWrap}）`);
+  await page.locator('.statusbar-toggle').click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.statusbar-toggle').getAttribute('data-word-wrap')) === 'on',
+    '刷新后可通过状态栏重新开启自动换行',
+  );
 
   /* ---------------- Export / import legacy ----------------------- */
   // Trigger workspace export download via UI and verify valid JSON file.

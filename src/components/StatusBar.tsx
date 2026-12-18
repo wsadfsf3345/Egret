@@ -1,4 +1,5 @@
-import { CloudOff, Database, Globe, GitBranch, Loader2, ShieldCheck } from 'lucide-react';
+import { CloudOff, Database, Globe, GitBranch, Loader2, ShieldCheck, WrapText } from 'lucide-react';
+import clsx from 'clsx';
 import { contrastTextColor, normalizeWorkspaceColor } from '../lib/workspaceColors';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveRequest, useActiveWorkspace } from '../store/selectors';
@@ -8,6 +9,8 @@ export function StatusBar() {
   const request = useActiveRequest();
   const hydrated = useAppStore((state) => state.hydrated);
   const responses = useAppStore((state) => state.responses);
+  const wordWrap = useAppStore((state) => state.wordWrap);
+  const toggleWordWrap = useAppStore((state) => state.toggleWordWrap);
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
   const loading = request ? Boolean(responses[request.id]?.loading) : false;
   const workspaceColor = normalizeWorkspaceColor(workspace?.color);
@@ -53,6 +56,17 @@ export function StatusBar() {
         <CloudOff size={12} />
         <span>后台代理</span>
       </div>
+      <button
+        type="button"
+        className={clsx('statusbar-item statusbar-toggle', wordWrap && 'active')}
+        onClick={toggleWordWrap}
+        title={`自动换行：${wordWrap ? '开' : '关'}（Alt+Z 切换）`}
+        aria-pressed={wordWrap}
+        data-word-wrap={wordWrap ? 'on' : 'off'}
+      >
+        <WrapText size={12} />
+        <span>自动换行：{wordWrap ? '开' : '关'}</span>
+      </button>
       <div className="statusbar-version">Egret v{__APP_VERSION__}</div>
     </footer>
   );

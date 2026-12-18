@@ -9,6 +9,7 @@ import { StreamLanguage, type LanguageSupport } from '@codemirror/language';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { linter, type Diagnostic } from '@codemirror/lint';
 import type { Extension } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { createJsonCompletionSource, type JsonKeyHint } from './jsonCompletion';
 
 export type EditorLanguage = 'json' | 'xml' | 'html' | 'javascript' | 'css' | 'markdown' | 'shell' | 'text';
@@ -19,6 +20,8 @@ export interface EditorExtensionOptions {
   lint?: boolean;
   /** JSON only: hints supplied to the completion source. */
   getJsonHints?: () => JsonKeyHint[];
+  /** Soft-wrap long lines instead of horizontal scrolling. */
+  wordWrap?: boolean;
 }
 
 function shellLanguage(): LanguageSupport | StreamLanguage<unknown> {
@@ -73,6 +76,8 @@ export function buildEditorExtensions(language: EditorLanguage, options: EditorE
     default:
       break;
   }
+
+  if (options.wordWrap) extensions.push(EditorView.lineWrapping);
 
   return extensions;
 }

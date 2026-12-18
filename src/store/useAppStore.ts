@@ -69,6 +69,8 @@ export interface AppState {
   dialog: DialogState;
   sidePanel: SidePanelState;
   selectedNodeId: string | null;
+  /** Automatically wrap long lines in code/data editors and large response text. */
+  wordWrap: boolean;
 
   setHydrated: () => void;
 
@@ -125,6 +127,8 @@ export interface AppState {
   openSidePanel: (panel: NonNullable<SidePanelState>) => void;
   closeSidePanel: () => void;
   setSelectedNodeId: (id: string | null) => void;
+  setWordWrap: (enabled: boolean) => void;
+  toggleWordWrap: () => void;
   toast: (message: string, kind?: Toast['kind']) => void;
   removeToast: (id: string) => void;
 }
@@ -142,6 +146,7 @@ export const useAppStore = create<AppState>()(
       dialog: null,
       sidePanel: null,
       selectedNodeId: initial.workspaces[0]?.openTabs[0] ?? null,
+      wordWrap: true,
 
       setHydrated: () =>
         set((draft) => {
@@ -703,6 +708,18 @@ export const useAppStore = create<AppState>()(
         });
       },
 
+      setWordWrap: (enabled) => {
+        set((draft) => {
+          draft.wordWrap = enabled;
+        });
+      },
+
+      toggleWordWrap: () => {
+        set((draft) => {
+          draft.wordWrap = !draft.wordWrap;
+        });
+      },
+
       toast: (message, kind = 'info') => {
         const id = newId('toast');
         set((draft) => {
@@ -724,11 +741,18 @@ export const useAppStore = create<AppState>()(
       name: 'egret-api-studio-v1',
       version: 1,
       storage: createJSONStorage(() => appStorage),
-      partialize: (state) => ({ workspaces: state.workspaces, activeWorkspaceId: state.activeWorkspaceId }),
+      partialize: (state) => ({
+        workspaces: state.workspaces,
+        activeWorkspaceId: state.activeWorkspaceId,
+        wordWrap: state.wordWrap,
+      }),
       merge: (persistedState, currentState) => {
-        const persisted = persistedState as Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId'>> | undefined;
+        const persisted = persistedState as
+          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap'>>
+          | undefined;
+        const wordWrap = typeof persisted?.wordWrap === 'boolean' ? persisted.wordWrap : currentState.wordWrap;
         if (!Array.isArray(persisted?.workspaces) || persisted.workspaces.length === 0) {
-          return currentState;
+          return { ...currentState, wordWrap };
         }
         // Backfill theme colors for data persisted before workspace colors existed and for malformed imports.
         const workspaces = persisted.workspaces.map((ws) => ({
@@ -739,7 +763,7 @@ export const useAppStore = create<AppState>()(
           typeof persisted.activeWorkspaceId === 'string' && workspaces.some((ws) => ws.id === persisted.activeWorkspaceId)
             ? persisted.activeWorkspaceId
             : workspaces[0].id;
-        return { ...currentState, workspaces, activeWorkspaceId };
+        return { ...currentState, workspaces, activeWorkspaceId, wordWrap };
       },
       onRehydrateStorage: () => (state, error) => {
         if (error) {
