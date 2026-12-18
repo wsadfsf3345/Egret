@@ -34,6 +34,11 @@ import {
   syncParamsFromUrlInput,
 } from '../request';
 import type { ApiRequest, WireSuccess, Workspace } from '../../types';
+import {
+  DEFAULT_WORKSPACE_COLOR,
+  contrastTextColor,
+  normalizeWorkspaceColor,
+} from '../workspaceColors';
 
 function simpleWorkspace(overrides: Partial<Workspace> = {}): Workspace {
   const ws = createWorkspace('测试工作区', '用于单元测试');
@@ -573,17 +578,37 @@ describe('JSON 补全', () => {
   });
 });
 
+describe('工作区主题颜色', () => {
+  it('默认工作区使用 v0.0.1 经典蓝，新建工作区可指定颜色并规范化', () => {
+    const { workspaces } = createInitialState();
+    expect(workspaces[0].color).toBe(DEFAULT_WORKSPACE_COLOR);
+    expect(createWorkspace('自定义色', '', '#2F7D4A').color).toBe('#2f7d4a');
+    expect(createWorkspace('非法色', '', 'red').color).toBe(DEFAULT_WORKSPACE_COLOR);
+    expect(normalizeWorkspaceColor('#abc')).toBe('#aabbcc');
+    expect(normalizeWorkspaceColor(undefined)).toBe(DEFAULT_WORKSPACE_COLOR);
+  });
+
+  it('根据背景亮度选择可读的前景色', () => {
+    expect(contrastTextColor('#3574f0')).toBe('#ffffff');
+    expect(contrastTextColor('#b33a44')).toBe('#ffffff');
+    expect(contrastTextColor('#ffffff')).toBe('#14171c');
+    expect(contrastTextColor('#ffe066')).toBe('#14171c');
+  });
+});
+
 describe('导入导出与 Postman 兼容', () => {
   const { workspaces } = createInitialState();
   const ws = workspaces[0];
 
   it('工作区导出 → 导入可往返，所有 ID 均被重建且请求内容保持', () => {
     const exported = buildWorkspaceExport(ws);
+    expect(exported.workspace.color).toBe(DEFAULT_WORKSPACE_COLOR);
     const parsed = parseImportText(JSON.stringify(exported));
     expect(parsed.kind).toBe('workspace');
     if (parsed.kind !== 'workspace') return;
     const imported = parsed.workspace;
     expect(imported.name).toBe(ws.name);
+    expect(imported.color).toBe(DEFAULT_WORKSPACE_COLOR);
     expect(Object.keys(imported.requests)).toHaveLength(5);
     expect(imported.tree).toHaveLength(1);
     const oldIds = new Set(Object.keys(ws.requests));
@@ -602,6 +627,19 @@ describe('导入导出与 Postman 兼容', () => {
         if (child.kind === 'request') expect(imported.requests[child.requestId]).toBeTruthy();
       }
     }
+  });
+
+  it('工作区主题颜色往返保留，旧版导出缺少颜色时回落到默认色', () => {
+    const colored = createWorkspace('带主题色', '', '#2f7d4a');
+    const exported = buildWorkspaceExport(colored);
+    expect(exported.workspace.color).toBe('#2f7d4a');
+    const parsed = parseImportText(JSON.stringify(exported));
+    expect(parsed.kind === 'workspace' && parsed.workspace.color).toBe('#2f7d4a');
+
+    const legacy = buildWorkspaceExport(colored) as unknown as { workspace: Record<string, unknown> };
+    delete legacy.workspace.color;
+    const legacyParsed = parseImportText(JSON.stringify(legacy));
+    expect(legacyParsed.kind === 'workspace' && legacyParsed.workspace.color).toBe(DEFAULT_WORKSPACE_COLOR);
   });
 
   it('集合与单请求导出可导入', () => {

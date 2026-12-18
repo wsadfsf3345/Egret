@@ -108,6 +108,8 @@ export interface Workspace {
   id: string;
   name: string;
   description: string;
+  /** Theme color (hex `#rrggbb`) used as the status bar workspace tag background. */
+  color: string;
   tree: TreeNode[];
   requests: Record<string, ApiRequest>;
   environments: Environment[];

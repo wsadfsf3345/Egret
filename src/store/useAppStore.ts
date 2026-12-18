@@ -31,6 +31,7 @@ import { type ImportedCollection, type ImportedWorkspace, type ParsedImport } fr
 import { prepareRequest, syncParamsFromUrlInput } from '../lib/request';
 import { appStorage } from '../lib/storage';
 import { sendWireRequest } from '../lib/transport';
+import { normalizeWorkspaceColor } from '../lib/workspaceColors';
 import {
   cloneRootNodes,
   cloneSubtree,
@@ -72,8 +73,8 @@ export interface AppState {
   setHydrated: () => void;
 
   /* Workspaces */
-  createWorkspace: (name: string, description?: string) => string;
-  updateWorkspace: (id: string, patch: { name?: string; description?: string }) => void;
+  createWorkspace: (name: string, description?: string, color?: string) => string;
+  updateWorkspace: (id: string, patch: { name?: string; description?: string; color?: string }) => void;
   deleteWorkspace: (id: string) => boolean;
   duplicateWorkspace: (id: string) => string | null;
   setActiveWorkspace: (id: string) => void;
@@ -148,8 +149,8 @@ export const useAppStore = create<AppState>()(
         }),
 
       /* ------------------------- Workspaces ------------------------- */
-      createWorkspace: (name, description = '') => {
-        const workspace = makeWorkspace(name.trim() || '新工作区', description.trim());
+      createWorkspace: (name, description = '', color) => {
+        const workspace = makeWorkspace(name.trim() || '新工作区', description.trim(), normalizeWorkspaceColor(color));
         set((draft) => {
           draft.workspaces.push(workspace);
           draft.activeWorkspaceId = workspace.id;
@@ -167,6 +168,7 @@ export const useAppStore = create<AppState>()(
             if (trimmed) ws.name = trimmed;
           }
           if (patch.description !== undefined) ws.description = patch.description;
+          if (patch.color !== undefined) ws.color = normalizeWorkspaceColor(patch.color);
           ws.updatedAt = now();
         });
       },
@@ -201,6 +203,7 @@ export const useAppStore = create<AppState>()(
           id: newId('ws'),
           name: `${source.name} 副本`,
           description: source.description,
+          color: normalizeWorkspaceColor(source.color),
           tree,
           requests,
           environments,
@@ -572,6 +575,7 @@ export const useAppStore = create<AppState>()(
               id: newId('ws'),
               name,
               description: data.description,
+              color: normalizeWorkspaceColor(data.color),
               tree: data.tree,
               requests: data.requests,
               environments: data.environments,
@@ -721,6 +725,22 @@ export const useAppStore = create<AppState>()(
       version: 1,
       storage: createJSONStorage(() => appStorage),
       partialize: (state) => ({ workspaces: state.workspaces, activeWorkspaceId: state.activeWorkspaceId }),
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId'>> | undefined;
+        if (!Array.isArray(persisted?.workspaces) || persisted.workspaces.length === 0) {
+          return currentState;
+        }
+        // Backfill theme colors for data persisted before workspace colors existed and for malformed imports.
+        const workspaces = persisted.workspaces.map((ws) => ({
+          ...ws,
+          color: normalizeWorkspaceColor(ws.color),
+        }));
+        const activeWorkspaceId =
+          typeof persisted.activeWorkspaceId === 'string' && workspaces.some((ws) => ws.id === persisted.activeWorkspaceId)
+            ? persisted.activeWorkspaceId
+            : workspaces[0].id;
+        return { ...currentState, workspaces, activeWorkspaceId };
+      },
       onRehydrateStorage: () => (state, error) => {
         if (error) {
           console.error('[Egret] Failed to restore workspace data', error);

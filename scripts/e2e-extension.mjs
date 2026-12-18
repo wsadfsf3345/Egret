@@ -109,6 +109,21 @@ try {
   check((await page.title()) === 'Egret API Studio', '扩展页面正常加载（index.html）');
   check(await page.locator('.panel-explorer').isVisible(), '资源管理器可见');
   check((await page.locator('.tree-request-row').count()) === 5, '示例工作区包含 5 个请求');
+  const defaultBrandStyle = await page.locator('.statusbar-brand').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { background: style.backgroundColor, color: style.color, attr: el.getAttribute('data-workspace-color') };
+  });
+  const titleBrandIcon = await page
+    .locator('.workspace-switch svg')
+    .first()
+    .evaluate((el) => getComputedStyle(el).color);
+  check(
+    defaultBrandStyle.background === 'rgb(53, 116, 240)' &&
+      defaultBrandStyle.color === 'rgb(255, 255, 255)' &&
+      defaultBrandStyle.attr === '#3574f0',
+    `状态栏工作区文本使用工作区主题色背景（${defaultBrandStyle.background}）`,
+  );
+  check(titleBrandIcon === 'rgb(53, 116, 240)', `标题栏工作区图标使用工作区主题色（${titleBrandIcon}）`);
 
   /* ---------------- Title bar: logo-only brand + menubar ---------- */
   check(
@@ -448,6 +463,7 @@ try {
   }
   check(exported?.format === 'egret-workspace', `导出工作区生成有效 .egret.json（${download.suggestedFilename()}）`);
   check(exported?.workspace?.requests && Object.keys(exported.workspace.requests).length === 5, '导出文件包含全部 5 个请求');
+  check(exported?.workspace?.color === '#3574f0', `导出工作区包含主题颜色（${exported?.workspace?.color}）`);
 
   /* ---------------- Import Postman collection via UI -------------- */
   const importPath = join(shotsDir, 'postman-e2e.json');
@@ -492,11 +508,30 @@ try {
   await page.locator('.workspace-menu .dropdown-item', { hasText: '新建工作区' }).click();
   await page.waitForSelector('.modal');
   await page.locator('.modal input.text-input').first().fill('第二工作区');
+  const swatchCount = await page.locator('.workspace-color-swatches .color-swatch').count();
+  await page.locator('.workspace-color-swatches .color-swatch[data-color="#2f7d4a"]').click();
+  const previewStyle = await page.locator('.workspace-brand-preview').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { background: style.backgroundColor, color: style.color, text: el.textContent || '' };
+  });
+  check(
+    swatchCount >= 6 && previewStyle.background === 'rgb(47, 125, 74)' && previewStyle.text.includes('第二工作区'),
+    `新建工作区弹窗可选择主题颜色并实时预览（${swatchCount} 个预设，${previewStyle.background}）`,
+  );
+  await page.screenshot({ path: join(shotsDir, '10-workspace-color-modal.png') });
   await page.locator('.modal .modal-footer .btn-primary', { hasText: '保存' }).click();
   await page.waitForTimeout(600);
   check(
     (await page.locator('.workspace-switch .titlebar-btn-label').innerText()) === '第二工作区',
     '新建并切换到「第二工作区」',
+  );
+  const secondBrandStyle = await page.locator('.statusbar-brand').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { background: style.backgroundColor, color: style.color, attr: el.getAttribute('data-workspace-color') };
+  });
+  check(
+    secondBrandStyle.background === 'rgb(47, 125, 74)' && secondBrandStyle.attr === '#2f7d4a',
+    `状态栏工作区文本背景切换为所选主题色（${secondBrandStyle.background}）`,
   );
   check(
     (await page.locator('.overview-title').innerText().catch(() => '')).includes('第二工作区'),
@@ -509,6 +544,11 @@ try {
   const brandStyle = await page.locator('.brand-mark').evaluate((el) => getComputedStyle(el).backgroundImage);
   check(overviewStyle.image === 'none' && brandStyle === 'none', `空白工作区与 LOGO 背景均为纯色（${overviewStyle.color}）`);
   await page.screenshot({ path: join(shotsDir, '10-overview.png') });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.workbench');
+  await page.waitForTimeout(700);
+  const persistedBrandColor = await page.locator('.statusbar-brand').getAttribute('data-workspace-color');
+  check(persistedBrandColor === '#2f7d4a', `刷新后工作区主题颜色仍保持（${persistedBrandColor}）`);
   await page.locator('.panel-header-actions button[title="新建请求"]').click();
   await page.waitForTimeout(250);
   await page.locator('.tree-rename-input').fill('新工作区请求');
@@ -528,6 +568,8 @@ try {
       (await page.locator('.tree-label', { hasText: '新工作区请求' }).count()) === 0,
     '切换工作区后各自的数据互相隔离',
   );
+  const switchedBrandColor = await page.locator('.statusbar-brand').getAttribute('data-workspace-color');
+  check(switchedBrandColor === '#3574f0', `切换回默认工作区后状态栏颜色恢复默认蓝（${switchedBrandColor}）`);
   /* ---------------- Title bar app/edit menu actions --------------- */
   await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
   await page.locator('.app-menu .dropdown-item', { hasText: '新建请求' }).click();

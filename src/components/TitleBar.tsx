@@ -13,6 +13,7 @@ import {
   FileX,
   Folder,
   FolderPlus,
+  GitBranch,
   Globe,
   Info,
   Pencil,
@@ -36,6 +37,12 @@ import {
   type EditActionResult,
 } from '../lib/textEditing';
 import { requestInlineRename } from '../lib/uiEvents';
+import {
+  DEFAULT_WORKSPACE_COLOR,
+  WORKSPACE_COLOR_PRESETS,
+  contrastTextColor,
+  normalizeWorkspaceColor,
+} from '../lib/workspaceColors';
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -45,6 +52,7 @@ interface WorkspaceFormState {
   mode: 'create' | 'rename';
   name: string;
   description: string;
+  color: string;
 }
 
 export function TitleBar() {
@@ -122,10 +130,10 @@ export function TitleBar() {
       return;
     }
     if (workspaceForm.mode === 'create') {
-      createWorkspace(name, workspaceForm.description);
+      createWorkspace(name, workspaceForm.description, workspaceForm.color);
       toast(`已创建工作区「${name}」`, 'success');
     } else {
-      updateWorkspace(activeWorkspaceId, { name, description: workspaceForm.description });
+      updateWorkspace(activeWorkspaceId, { name, description: workspaceForm.description, color: workspaceForm.color });
     }
     setWorkspaceForm(null);
   };
@@ -327,7 +335,7 @@ export function TitleBar() {
           onClick={() => setMenu(menu === 'workspace' ? null : 'workspace')}
           title="切换 / 管理工作区"
         >
-          <Folder size={13} />
+          <Folder size={13} style={{ color: normalizeWorkspaceColor(workspace?.color) }} />
           <span className="titlebar-btn-label ellipsis">{workspace?.name ?? '工作区'}</span>
           <ChevronDown size={12} />
         </button>
@@ -348,6 +356,11 @@ export function TitleBar() {
                     }}
                   >
                     <span className="dropdown-check">{item.id === activeWorkspaceId && <Check size={12} />}</span>
+                    <span
+                      className="workspace-color-dot"
+                      style={{ backgroundColor: normalizeWorkspaceColor(item.color) }}
+                      aria-hidden="true"
+                    />
                     <span className="ellipsis flex-1">{item.name}</span>
                     <span className="dropdown-meta">{Object.keys(item.requests).length}</span>
                   </button>
@@ -359,7 +372,7 @@ export function TitleBar() {
                 className="dropdown-item"
                 onClick={() => {
                   setMenu(null);
-                  setWorkspaceForm({ mode: 'create', name: '', description: '' });
+                  setWorkspaceForm({ mode: 'create', name: '', description: '', color: DEFAULT_WORKSPACE_COLOR });
                 }}
               >
                 <Plus size={13} /> 新建工作区…
@@ -373,6 +386,7 @@ export function TitleBar() {
                     mode: 'rename',
                     name: workspace?.name ?? '',
                     description: workspace?.description ?? '',
+                    color: normalizeWorkspaceColor(workspace?.color),
                   });
                 }}
               >
@@ -543,7 +557,7 @@ export function TitleBar() {
       <Modal
         open={workspaceForm !== null}
         title={workspaceForm?.mode === 'create' ? '新建工作区' : '编辑工作区'}
-        icon={<Folder size={15} />}
+        icon={<Folder size={15} style={{ color: workspaceForm ? workspaceForm.color : undefined }} />}
         onClose={() => setWorkspaceForm(null)}
         width={460}
         footer={
@@ -582,6 +596,55 @@ export function TitleBar() {
                 onChange={(event) => setWorkspaceForm({ ...workspaceForm, description: event.target.value })}
               />
             </label>
+            <div className="field">
+              <span className="field-label">主题颜色（状态栏工作区标签背景）</span>
+              <div className="workspace-color-field">
+                <div className="workspace-color-swatches" role="radiogroup" aria-label="工作区主题颜色">
+                  {WORKSPACE_COLOR_PRESETS.map((preset) => {
+                    const selected = normalizeWorkspaceColor(workspaceForm.color) === preset.value;
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        className={`color-swatch ${selected ? 'selected' : ''}`}
+                        style={{ backgroundColor: preset.value, color: contrastTextColor(preset.value) }}
+                        title={preset.name}
+                        aria-label={preset.name}
+                        aria-pressed={selected}
+                        data-color={preset.value}
+                        onClick={() => setWorkspaceForm({ ...workspaceForm, color: preset.value })}
+                      >
+                        {selected && <Check size={11} strokeWidth={2.6} />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="workspace-color-custom" title="自定义主题颜色">
+                  <input
+                    type="color"
+                    value={normalizeWorkspaceColor(workspaceForm.color)}
+                    aria-label="自定义主题颜色"
+                    onChange={(event) =>
+                      setWorkspaceForm({ ...workspaceForm, color: normalizeWorkspaceColor(event.target.value) })
+                    }
+                  />
+                  <span className="workspace-color-value">{normalizeWorkspaceColor(workspaceForm.color).toUpperCase()}</span>
+                </label>
+              </div>
+              <div className="workspace-color-preview">
+                <span className="workspace-color-preview-label">状态栏预览</span>
+                <span
+                  className="workspace-brand-preview"
+                  style={{
+                    backgroundColor: normalizeWorkspaceColor(workspaceForm.color),
+                    color: contrastTextColor(workspaceForm.color),
+                  }}
+                >
+                  <GitBranch size={11} />
+                  <span className="ellipsis">{workspaceForm.name.trim() || '未命名工作区'}</span>
+                </span>
+              </div>
+            </div>
           </div>
         )}
       </Modal>

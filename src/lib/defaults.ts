@@ -12,6 +12,7 @@ import {
   type Workspace,
 } from '../types';
 import { newId, now } from './id';
+import { DEFAULT_WORKSPACE_COLOR, normalizeWorkspaceColor } from './workspaceColors';
 
 export function makeKeyValue(partial: Partial<KeyValueItem> = {}): KeyValueItem {
   return {
@@ -94,12 +95,13 @@ export function createEnvironment(name = '新环境', variables: Partial<EnvVari
   };
 }
 
-export function createWorkspace(name = '新工作区', description = ''): Workspace {
+export function createWorkspace(name = '新工作区', description = '', color = DEFAULT_WORKSPACE_COLOR): Workspace {
   const ts = now();
   return {
     id: newId('ws'),
     name,
     description,
+    color: normalizeWorkspaceColor(color),
     tree: [],
     requests: {},
     environments: [createEnvironment('开发环境')],
@@ -243,6 +245,7 @@ export function createInitialState(): { workspaces: Workspace[]; activeWorkspace
     id: newId('ws'),
     name: '默认工作区',
     description: '用于调试 HTTP API 的默认工作区。',
+    color: DEFAULT_WORKSPACE_COLOR,
     tree: [demoFolder],
     requests,
     environments: [envDemo, envLocal],

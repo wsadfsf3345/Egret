@@ -19,6 +19,7 @@ import { createFolder, createRequest, emptyAuth, emptyBody, makeKeyValue } from 
 import { newId, now } from './id';
 import { splitUrl, syncParamsFromUrlInput } from './request';
 import { cloneRootNodes, collectTreeRequestIds } from './tree';
+import { normalizeWorkspaceColor } from './workspaceColors';
 
 export const FORMAT_WORKSPACE = 'egret-workspace';
 export const FORMAT_COLLECTION = 'egret-collection';
@@ -32,6 +33,7 @@ export interface WorkspaceExportData {
   workspace: {
     name: string;
     description: string;
+    color: string;
     tree: TreeNode[];
     requests: Record<string, ApiRequest>;
     environments: Environment[];
@@ -71,6 +73,7 @@ export function buildWorkspaceExport(workspace: Workspace): WorkspaceExportData 
     workspace: {
       name: workspace.name,
       description: workspace.description,
+      color: normalizeWorkspaceColor(workspace.color),
       tree: workspace.tree,
       requests: reachableRequests(workspace.tree, workspace.requests),
       environments: workspace.environments,
@@ -106,6 +109,7 @@ export function buildRequestExport(request: ApiRequest): RequestExportData {
 export interface ImportedWorkspace {
   name: string;
   description: string;
+  color: string;
   tree: TreeNode[];
   requests: Record<string, ApiRequest>;
   environments: Environment[];
@@ -298,6 +302,7 @@ function importWorkspaceData(raw: Record<string, unknown>): ImportedWorkspace {
   return {
     name: asString(raw.name, '导入的工作区'),
     description: asString(raw.description),
+    color: normalizeWorkspaceColor(raw.color),
     tree: collection.tree,
     requests: collection.requests,
     environments,

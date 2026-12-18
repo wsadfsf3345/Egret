@@ -1,4 +1,5 @@
 import { CloudOff, Database, Globe, GitBranch, Loader2, ShieldCheck } from 'lucide-react';
+import { contrastTextColor, normalizeWorkspaceColor } from '../lib/workspaceColors';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveRequest, useActiveWorkspace } from '../store/selectors';
 
@@ -9,10 +10,17 @@ export function StatusBar() {
   const responses = useAppStore((state) => state.responses);
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
   const loading = request ? Boolean(responses[request.id]?.loading) : false;
+  const workspaceColor = normalizeWorkspaceColor(workspace?.color);
+  const brandInk = contrastTextColor(workspaceColor);
 
   return (
     <footer className="statusbar">
-      <div className="statusbar-brand" title="Egret API Studio">
+      <div
+        className="statusbar-brand"
+        title={`当前工作区：${workspace?.name ?? 'Egret'}`}
+        data-workspace-color={workspaceColor}
+        style={{ backgroundColor: workspaceColor, color: brandInk }}
+      >
         <GitBranch size={12} />
         <span>{workspace?.name ?? 'Egret'}</span>
       </div>
