@@ -1,6 +1,6 @@
 # Egret API Studio
 
-当前版本：`v0.0.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
+当前版本：`v0.0.2`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
 
 硬核 IDE 风格的浏览器 API 调试扩展（Chrome / Edge，Manifest V3）。  
 在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与等效 cURL 命令。
@@ -53,7 +53,8 @@
 - **导入 / 导出**：
   - 导出当前工作区（`.egret.json`，包含全部环境变量）、当前请求（`.egret-request.json`）；资源管理器可导出集合/文件夹
   - 导入 Egret 工作区 / 集合 / 请求 JSON，以及 **Postman Collection** 与 **Postman 环境文件**；导入时重建全部内部 ID，避免冲突
-- **IDE 风格界面**：紧凑 12px 字号、暗色石板灰主题、可拖拽分栏（资源管理器宽度与主区域上下/左右分割，布局持久化到 `localStorage`），窄窗口自动切换为上下分栏。
+- **IDE 风格界面**：紧凑 12px 字号、暗色石板灰主题、纯色工作区背景；左上角仅保留 LOGO，提供「应用 / 编辑 / 帮助」标题栏菜单；可拖拽分栏（资源管理器宽度与主区域上下/左右分割，布局持久化到 `localStorage`），窄窗口自动切换为上下分栏。
+- **关于 / 设置侧边栏**：「帮助 → 关于」打开右侧关于侧边栏，展示版本、应用信息、核心能力与灰色文件夹插图；「应用 → 打开设置…」提供设置占位入口（暂未实现）。
 
 ---
 
@@ -85,7 +86,7 @@ npm run test:e2e
 4. 建议把 Egret 图标固定到工具栏；点击图标会在新标签页打开 API Studio（`chrome-extension://<id>/index.html`）。
 5. 修改代码后重新 `npm run build`，并在扩展管理页点击「重新加载」。
 
-> 扩展权限：`storage`、`unlimitedStorage`、`http://*/*`、`https://*/*`。  
+> 扩展权限：`storage`、`unlimitedStorage`、`clipboardRead`、`http://*/*`、`https://*/*`。`clipboardRead` 用于「编辑 → 粘贴」读取剪贴板文本。  
 > 跨域请求由后台 Service Worker 发起，因此不受普通网页 CORS 限制；扩展页面本身不直接访问目标 API。
 
 ### 重新生成图标（可选）
@@ -97,6 +98,13 @@ npm run icons   # scripts/generate-icons.mjs 使用 sharp 从矢量源生成 16/
 ---
 
 ## 使用说明
+
+### 顶部菜单栏
+
+- 左上角仅保留 LOGO，右侧依次为「应用 / 编辑 / 帮助」文字菜单。
+- **应用**：打开设置（占位侧边栏）、新建请求（`Ctrl + N`，创建后自动进入行内重命名并打开）、关闭当前请求标签、新建根文件夹（自动进入行内重命名）、新建浏览器标签页（通过 `chrome.tabs.create` 打开新的扩展页面，非扩展环境退化为 `window.open`）。
+- **编辑**：撤销、恢复、复制、粘贴，仅作用于当前聚焦的文本输入框或 CodeMirror 编辑器；没有可编辑目标或剪贴板被拒绝时会 toast 提示。
+- **帮助**：关于，打开右侧「关于」侧边栏；可点击关闭按钮或按 `Esc` 关闭。打开任意标题栏下拉菜单后也可按 `Esc` 关闭。
 
 ### 工作区与请求
 
@@ -174,13 +182,15 @@ Egret/
 │  │  ├─ importExport.ts     # Egret / Postman 导入导出
 │  │  ├─ jsonCompletion.ts   # JSON 上下文分析、字段推断与 CodeMirror 补全源
 │  │  ├─ editorExtensions.ts # CodeMirror 语言、主题、lint 与补全接线
+│  │  ├─ textEditing.ts      # 编辑菜单：输入框 / CodeMirror 撤销恢复复制粘贴
+│  │  ├─ uiEvents.ts         # 标题栏菜单触发行内重命名的界面事件
 │  │  ├─ tree.ts             # 不可变树操作
 │  │  ├─ format.ts / download.ts / defaults.ts / id.ts
 │  │  └─ __tests__/          # Vitest 单元测试
 │  ├─ store/
 │  │  ├─ useAppStore.ts      # Zustand + immer + persist：所有业务动作与持久化
 │  │  └─ selectors.ts        # 当前工作区 / 当前请求 / 响应选择器
-│  ├─ components/            # TitleBar / Explorer / RequestEditor / ResponsePanel / DocsModal ...
+│  ├─ components/            # TitleBar / Explorer / RequestEditor / ResponsePanel / SidePanel / DocsModal ...
 │  ├─ hooks/useMediaQuery.ts
 │  └─ styles/global.css      # 全部主题与组件样式
 ├─ vite.config.ts            # 双入口：index.html + background.ts（输出 dist/background.js）
@@ -238,6 +248,9 @@ export const codeGenerators: CodeGenerator[] = [curlGenerator, fetchGenerator];
 - `npm test`：Vitest 单元测试，覆盖 URL/Query 同步、变量替换、`prepareRequest`（认证/各种请求体/错误校验）、cURL 生成与脱敏、Markdown 文档与目录锚点（含检测多行代码块问题）、JSON 上下文分析与补全源、JSON 宽松字段提取、Egret 导入导出往返、Postman Collection/环境转换、`httpCore` 实际 HTTP 请求（JSON/文本/图片/二进制/multipart）、格式化辅助函数等。
 - `npm run test:e2e`：先构建 `dist/`，再用 `scripts/e2e-extension.mjs` 启动本机 Edge 并加载未打包扩展，访问内置 mock API 服务器（无任何 CORS 响应头）验证：
   - 扩展页面加载、MV3 Service Worker 运行、后台跨域 fetch 真正生效
+  - 左上角仅保留 LOGO、应用/编辑/帮助菜单、应用菜单新建请求/关闭请求/新建文件夹/新建浏览器标签页、编辑菜单粘贴/复制/撤销/恢复
+  - 帮助 → 关于侧边栏（版本号、灰色文件夹插图）、应用 → 设置占位侧边栏、Esc 关闭菜单与侧边栏
+  - 空白工作区概览页纯色背景
   - URL/参数双向同步、发送、响应渲染（JSON/文本/HTML 沙箱/图片/二进制/404/网络错误）
   - 环境新建、Secret 标记、切换激活并解析 `{{baseUrl}}`
   - JSON 补全（响应字段来源）、生成代码（解析/保留变量切换）
@@ -259,7 +272,7 @@ export const codeGenerators: CodeGenerator[] = [curlGenerator, fetchGenerator];
 - **变量解析**：单层替换，不支持变量值内递归引用其他变量；同名动态变量（`$timestamp` 等）会覆盖环境中的同名变量。
 - **认证摘要与 Secret 变量**：在 API 文档中始终脱敏，无法通过「解析环境变量」开关输出明文；如确需在文档中展示请手工填写。
 - **HTML 预览**：使用 `sandbox=""` 的 iframe，脚本、表单提交、外部插件等全部被禁用，仅用于安全地查看静态内容。
-- **剪贴板**：复制依赖浏览器剪贴板权限/安全上下文；失败时会 toast 提示，可手动选择文本复制。
+- **剪贴板**：扩展清单声明 `clipboardRead` 以支持「编辑 → 粘贴」；复制在扩展内通过用户手势触发 `navigator.clipboard.writeText` 并带回退方案，仍失败时会 toast 提示，可手动选择文本复制。
 - **请求体文件**：文件内容以 Base64 存储，且会随工作区导出而进入导出 JSON；大文件会显著增大存储与导出体积。
 - **文档脱敏范围**：默认遮蔽认证配置、Secret 环境变量、cURL 中的认证头/常见敏感头（Authorization、Cookie、API Key、Token 等）以及请求头表格中的同名敏感头；不会猜测并改写请求体或 URL 普通查询参数中手工写入的明文秘密，分享前请自行检查。
 - **Markdown 文档**：cURL 与代码示例当前仅内置 cURL 生成器；导入支持 Postman Collection v2.x 的常用字段，不包含 Postman 脚本（Pre-request Script / Tests）、代理、证书等高级配置。

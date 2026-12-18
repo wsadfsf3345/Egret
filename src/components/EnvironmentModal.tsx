@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import {
+  Braces,
   Check,
   CheckCircle2,
   Copy,
@@ -10,7 +11,6 @@ import {
   KeyRound,
   Lock,
   Plus,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { EnvVariable } from '../types';
@@ -175,7 +175,7 @@ export function EnvironmentModal() {
             </div>
             <div className="env-sidebar-foot">
               <div className="env-sidebar-caption">
-                <Sparkles size={12} /> 内置动态变量
+                <Braces size={12} /> 内置动态变量
               </div>
               <div className="dynamic-var-list">
                 {DYNAMIC_VARIABLES.map((variable) => (

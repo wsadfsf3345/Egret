@@ -6,7 +6,6 @@ import {
   File as FileIcon,
   FileUp,
   Plus,
-  Sparkles,
   X,
   XCircle,
 } from 'lucide-react';
@@ -131,7 +130,7 @@ export function BodyTab({ request, requestId }: BodyTabProps) {
               格式化
             </button>
             <span className="body-completion-hint" title="在字段名位置按 Ctrl+Space 可手动触发补全；补全来源：当前 JSON、最近一次 JSON 响应与常用字段">
-              <Sparkles size={12} />
+              <Braces size={12} />
               {responseHints.length > 0 ? `${responseHints.length} 个响应字段可补全` : 'Ctrl+Space 补全字段'}
             </span>
           </>

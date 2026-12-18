@@ -26,6 +26,7 @@ import {
   flattenFolders,
   moveNode,
 } from '../lib/tree';
+import { RENAME_NODE_EVENT, type RenameNodeKind } from '../lib/uiEvents';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveWorkspace } from '../store/selectors';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -87,6 +88,21 @@ export function Explorer() {
     setDragId(null);
     setDropTarget(null);
   }, [workspaceId]);
+
+  useEffect(() => {
+    const onRenameRequest = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; kind: RenameNodeKind }>).detail;
+      if (!detail) return;
+      cancelRenameRef.current = false;
+      setRenaming({
+        id: detail.id,
+        kind: detail.kind,
+        value: detail.kind === 'folder' ? '新建文件夹' : '新建请求',
+      });
+    };
+    window.addEventListener(RENAME_NODE_EVENT, onRenameRequest);
+    return () => window.removeEventListener(RENAME_NODE_EVENT, onRenameRequest);
+  }, []);
 
   if (!workspace) return <aside className="panel-explorer" />;
 

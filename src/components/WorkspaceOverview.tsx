@@ -31,7 +31,7 @@ export function WorkspaceOverview() {
     <div className="overview scroll-pane">
       <div className="overview-hero">
         <div className="overview-hero-mark">
-          <Feather size={26} strokeWidth={1.8} />
+          <Feather size={16} strokeWidth={1.9} />
         </div>
         <div className="overview-hero-text">
           <div className="overview-eyebrow">WORKSPACE</div>
@@ -42,8 +42,8 @@ export function WorkspaceOverview() {
 
       <div className="overview-stats">
         <div className="stat-card">
-          <div className="stat-icon tone-blue">
-            <Layers size={15} />
+          <div className="stat-icon">
+            <Layers size={14} />
           </div>
           <div>
             <div className="stat-value">{requests.length}</div>
@@ -51,8 +51,8 @@ export function WorkspaceOverview() {
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon tone-amber">
-            <FolderPlus size={15} />
+          <div className="stat-icon">
+            <FolderPlus size={14} />
           </div>
           <div>
             <div className="stat-value">{folderCount}</div>
@@ -60,8 +60,8 @@ export function WorkspaceOverview() {
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon tone-green">
-            <Globe size={15} />
+          <div className="stat-icon">
+            <Globe size={14} />
           </div>
           <div>
             <div className="stat-value">{workspace.environments.length}</div>
@@ -69,8 +69,8 @@ export function WorkspaceOverview() {
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon tone-purple">
-            <Keyboard size={15} />
+          <div className="stat-icon">
+            <Keyboard size={14} />
           </div>
           <div>
             <div className="stat-value">{envVarCount}</div>

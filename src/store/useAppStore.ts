@@ -11,6 +11,7 @@ import {
   type KeyValueItem,
   type RequestBody,
   type ResponseRecord,
+  type SidePanelState,
   type Toast,
   type TreeNode,
   type Workspace,
@@ -65,6 +66,7 @@ export interface AppState {
   responses: Record<string, ResponseRecord>;
   toasts: Toast[];
   dialog: DialogState;
+  sidePanel: SidePanelState;
   selectedNodeId: string | null;
 
   setHydrated: () => void;
@@ -119,6 +121,8 @@ export interface AppState {
   /* UI */
   openDialog: (dialog: NonNullable<DialogState>) => void;
   closeDialog: () => void;
+  openSidePanel: (panel: NonNullable<SidePanelState>) => void;
+  closeSidePanel: () => void;
   setSelectedNodeId: (id: string | null) => void;
   toast: (message: string, kind?: Toast['kind']) => void;
   removeToast: (id: string) => void;
@@ -135,6 +139,7 @@ export const useAppStore = create<AppState>()(
       responses: {},
       toasts: [],
       dialog: null,
+      sidePanel: null,
       selectedNodeId: initial.workspaces[0]?.openTabs[0] ?? null,
 
       setHydrated: () =>
@@ -673,6 +678,18 @@ export const useAppStore = create<AppState>()(
       closeDialog: () => {
         set((draft) => {
           draft.dialog = null;
+        });
+      },
+
+      openSidePanel: (panel) => {
+        set((draft) => {
+          draft.sidePanel = panel;
+        });
+      },
+
+      closeSidePanel: () => {
+        set((draft) => {
+          draft.sidePanel = null;
         });
       },
 

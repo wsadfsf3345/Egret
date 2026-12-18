@@ -45,7 +45,7 @@ export function StatusBar() {
         <CloudOff size={12} />
         <span>后台代理</span>
       </div>
-      <div className="statusbar-version">Egret v0.1.0</div>
+      <div className="statusbar-version">Egret v{__APP_VERSION__}</div>
     </footer>
   );
 }

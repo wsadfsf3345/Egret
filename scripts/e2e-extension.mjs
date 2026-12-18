@@ -110,6 +110,63 @@ try {
   check(await page.locator('.panel-explorer').isVisible(), '资源管理器可见');
   check((await page.locator('.tree-request-row').count()) === 5, '示例工作区包含 5 个请求');
 
+  /* ---------------- Title bar: logo-only brand + menubar ---------- */
+  check(
+    (await page.locator('.titlebar .brand').innerText()).trim() === '' &&
+      (await page.locator('.titlebar .brand-name, .titlebar .brand-sub').count()) === 0,
+    '左上角仅保留 LOGO，已移除文字',
+  );
+  const menubarLabels = (await page.locator('.app-menubar .menubar-btn').allInnerTexts()).map((text) => text.trim());
+  check(menubarLabels.join(',') === '应用,编辑,帮助', `标题栏菜单为 应用 / 编辑 / 帮助（${menubarLabels.join(',')}）`);
+
+  // Help → About side panel with gray folder graphic.
+  await page.locator('.app-menubar .menubar-btn', { hasText: '帮助' }).click();
+  await page.locator('.help-menu .dropdown-item', { hasText: '关于' }).click();
+  await page.waitForSelector('.side-panel[data-panel="about"]');
+  const aboutVersion = await page.locator('.side-panel .about-version').first().innerText();
+  const folderFills = await page
+    .locator('.about-folder-art [fill]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('fill') || ''));
+  const allGray = folderFills.length > 0 && folderFills.every((hex) => {
+    const match = /^#([0-9a-f]{6})$/i.exec(hex);
+    if (!match) return false;
+    const value = parseInt(match[1], 16);
+    const r = (value >> 16) & 255;
+    const g = (value >> 8) & 255;
+    const b = value & 255;
+    return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
+  });
+  check(aboutVersion.includes('v0.0.2') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
+  await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
+  await page.locator('.side-panel .side-panel-header .icon-btn').click();
+  check((await page.locator('.side-panel').count()) === 0, '关于侧边栏可关闭');
+
+  // App menu items + Settings placeholder side panel.
+  await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
+  const appMenuText = (await page.locator('.app-menu .dropdown-item').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
+  check(
+    ['打开设置', '新建请求', '关闭请求', '新建文件夹', '新建标签页'].every((label) => appMenuText.some((item) => item.includes(label))),
+    `应用菜单包含设置 / 新建请求 / 关闭请求 / 新建文件夹 / 新建标签页（${appMenuText.join(' | ')}）`,
+  );
+  await page.locator('.app-menu .dropdown-item', { hasText: '打开设置' }).click();
+  await page.waitForSelector('.side-panel[data-panel="settings"]');
+  check((await page.locator('.side-panel').innerText()).includes('设置暂未实现'), '应用 → 打开设置显示设置占位侧边栏');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.side-panel').count()) === 0, '按 Esc 关闭侧边栏');
+
+  // Edit menu entries.
+  await page.locator('.app-menubar .menubar-btn', { hasText: '编辑' }).click();
+  const editMenuText = (await page.locator('.edit-menu .dropdown-item').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
+  check(
+    ['撤销', '恢复', '复制', '粘贴'].every((label) => editMenuText.some((item) => item.includes(label))),
+    `编辑菜单包含撤销 / 恢复 / 复制 / 粘贴（${editMenuText.join(' | ')}）`,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.edit-menu').count()) === 0, '按 Esc 关闭标题栏下拉菜单');
+
   /* ---------------- URL editor + params sync ---------------------- */
   await page.locator('.tree-request-row', { hasText: '待办详情' }).click();
   await page.waitForTimeout(250);
@@ -445,6 +502,13 @@ try {
     (await page.locator('.overview-title').innerText().catch(() => '')).includes('第二工作区'),
     '新工作区打开空白概览页',
   );
+  const overviewStyle = await page.locator('.overview').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { image: style.backgroundImage, color: style.backgroundColor };
+  });
+  const brandStyle = await page.locator('.brand-mark').evaluate((el) => getComputedStyle(el).backgroundImage);
+  check(overviewStyle.image === 'none' && brandStyle === 'none', `空白工作区与 LOGO 背景均为纯色（${overviewStyle.color}）`);
+  await page.screenshot({ path: join(shotsDir, '10-overview.png') });
   await page.locator('.panel-header-actions button[title="新建请求"]').click();
   await page.waitForTimeout(250);
   await page.locator('.tree-rename-input').fill('新工作区请求');
@@ -464,6 +528,93 @@ try {
       (await page.locator('.tree-label', { hasText: '新工作区请求' }).count()) === 0,
     '切换工作区后各自的数据互相隔离',
   );
+  /* ---------------- Title bar app/edit menu actions --------------- */
+  await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
+  await page.locator('.app-menu .dropdown-item', { hasText: '新建请求' }).click();
+  await page.waitForTimeout(250);
+  const menuRename = page.locator('.tree-rename-input');
+  check((await menuRename.count()) === 1, '应用 → 新建请求创建请求并进入行内重命名');
+  if ((await menuRename.count()) > 0) {
+    await menuRename.fill('菜单新建请求');
+    await menuRename.press('Enter');
+  }
+  await page.waitForTimeout(300);
+  check((await page.locator('.request-name-input').inputValue().catch(() => '')) === '菜单新建请求', '应用 → 新建请求自动打开新请求');
+
+  await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
+  await page.locator('.app-menu .dropdown-item', { hasText: '关闭请求' }).click();
+  await page.waitForTimeout(250);
+  const activeTabText = await page.locator('.editor-tab.active').innerText().catch(() => '');
+  check(!activeTabText.includes('菜单新建请求'), '应用 → 关闭请求关闭当前请求标签');
+
+  await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
+  await page.locator('.app-menu .dropdown-item', { hasText: '新建文件夹' }).click();
+  await page.waitForTimeout(250);
+  const folderRename = page.locator('.tree-rename-input');
+  if ((await folderRename.count()) > 0) {
+    await folderRename.fill('菜单文件夹');
+    await folderRename.press('Enter');
+  }
+  await page.waitForTimeout(300);
+  check((await page.locator('.tree-label', { hasText: '菜单文件夹' }).count()) === 1, '应用 → 新建文件夹创建并重命名根文件夹');
+
+  const browserTabPromise = context.waitForEvent('page', { timeout: 8000 });
+  await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
+  await page.locator('.app-menu .dropdown-item', { hasText: '新建标签页' }).click();
+  const browserTab = await browserTabPromise;
+  await browserTab.waitForLoadState('domcontentloaded');
+  await browserTab.waitForSelector('.workbench', { timeout: 10000 });
+  check(browserTab.url().includes('/index.html'), '应用 → 新建标签页打开新的浏览器扩展标签页');
+  await browserTab.close();
+
+  // Edit menu: paste / copy / undo / redo only operate on text editors.
+  await page.locator('.tree-request-row', { hasText: '菜单新建请求' }).click();
+  await page.waitForTimeout(300);
+  await urlInput.click();
+  await urlInput.fill('https://example.com/base');
+  await page.evaluate(() => navigator.clipboard.writeText('/pasted'));
+  await urlInput.evaluate((el) => {
+    el.focus();
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+  });
+  await page.locator('.app-menubar .menubar-btn', { hasText: '编辑' }).click();
+  await page.locator('.edit-menu .dropdown-item', { hasText: '粘贴' }).click();
+  await page.waitForTimeout(300);
+  check((await urlInput.inputValue()) === 'https://example.com/base/pasted', '编辑 → 粘贴将文本粘贴到当前输入框');
+
+  await urlInput.evaluate((el) => {
+    el.focus();
+    el.setSelectionRange(0, 19);
+  });
+  await page.locator('.app-menubar .menubar-btn', { hasText: '编辑' }).click();
+  await page.locator('.edit-menu .dropdown-item', { hasText: '复制' }).click();
+  await page.waitForTimeout(250);
+  const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+  check(copiedText === 'https://example.com', `编辑 → 复制仅复制选中的文本（${copiedText}）`);
+
+  // Undo/redo inside CodeMirror request body.
+  await page.getByRole('tab', { name: /请求体/ }).click();
+  await page.waitForTimeout(250);
+  await page.locator('.body-type-select select').selectOption('json');
+  await page.waitForTimeout(300);
+  const bodyEditor = page.locator('.body-raw-wrap .cm-content');
+  await bodyEditor.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('XEDITMARK');
+  await page.waitForTimeout(200);
+  const beforeUndo = await page.locator('.body-raw-wrap .cm-content').innerText();
+  await page.locator('.app-menubar .menubar-btn', { hasText: '编辑' }).click();
+  await page.locator('.edit-menu .dropdown-item', { hasText: '撤销' }).click();
+  await page.waitForTimeout(250);
+  const afterUndo = await page.locator('.body-raw-wrap .cm-content').innerText();
+  check(beforeUndo.includes('XEDITMARK') && !afterUndo.includes('XEDITMARK'), '编辑 → 撤销作用于 CodeMirror 文本编辑器');
+  await page.locator('.app-menubar .menubar-btn', { hasText: '编辑' }).click();
+  await page.locator('.edit-menu .dropdown-item', { hasText: '恢复' }).click();
+  await page.waitForTimeout(250);
+  const afterRedo = await page.locator('.body-raw-wrap .cm-content').innerText();
+  check(afterRedo.includes('XEDITMARK'), '编辑 → 恢复作用于 CodeMirror 文本编辑器');
+
   await page.screenshot({ path: join(shotsDir, '09-final.png') });
 
   // The HTML preview iframe is sandboxed without allow-scripts, so the browser

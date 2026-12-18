@@ -1,29 +1,45 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
 import {
   BookOpen,
   Check,
   ChevronDown,
+  ClipboardPaste,
   Copy,
   Download,
   Feather,
   FileJson,
+  FilePlus,
   FileText,
+  FileX,
   Folder,
+  FolderPlus,
   Globe,
+  Info,
   Pencil,
   Plus,
+  Redo2,
   Settings2,
+  SquarePlus,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveWorkspace } from '../store/selectors';
 import { downloadJson, safeFilename } from '../lib/download';
 import { buildRequestExport, buildWorkspaceExport, parseImportText } from '../lib/importExport';
+import {
+  editCopy,
+  editPaste,
+  editRedo,
+  editUndo,
+  type EditActionResult,
+} from '../lib/textEditing';
+import { requestInlineRename } from '../lib/uiEvents';
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 
-type MenuName = 'workspace' | 'environment' | 'export' | null;
+type MenuName = 'app' | 'edit' | 'help' | 'workspace' | 'environment' | 'export' | null;
 
 interface WorkspaceFormState {
   mode: 'create' | 'rename';
@@ -36,6 +52,10 @@ export function TitleBar() {
   const workspaces = useAppStore((state) => state.workspaces);
   const activeWorkspaceId = useAppStore((state) => state.activeWorkspaceId);
   const openDialog = useAppStore((state) => state.openDialog);
+  const openSidePanel = useAppStore((state) => state.openSidePanel);
+  const addRequest = useAppStore((state) => state.addRequest);
+  const addFolder = useAppStore((state) => state.addFolder);
+  const closeTab = useAppStore((state) => state.closeTab);
   const createWorkspace = useAppStore((state) => state.createWorkspace);
   const updateWorkspace = useAppStore((state) => state.updateWorkspace);
   const deleteWorkspace = useAppStore((state) => state.deleteWorkspace);
@@ -50,8 +70,20 @@ export function TitleBar() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!menu) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setMenu(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menu]);
+
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
   const activeRequest = workspace?.activeTabId ? workspace.requests[workspace.activeTabId] : undefined;
+  const activeRequestId = workspace?.activeTabId ?? null;
   const requestCount = workspace ? Object.keys(workspace.requests).length : 0;
 
   const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -98,15 +130,193 @@ export function TitleBar() {
     setWorkspaceForm(null);
   };
 
+  const handleNewRequest = () => {
+    setMenu(null);
+    const requestId = addRequest(null, { open: true });
+    requestInlineRename(requestId, 'request');
+  };
+
+  const handleCloseRequest = () => {
+    setMenu(null);
+    if (activeRequestId) closeTab(activeRequestId);
+  };
+
+  const handleNewFolder = () => {
+    setMenu(null);
+    const folderId = addFolder(null);
+    requestInlineRename(folderId, 'folder');
+  };
+
+  const handleNewBrowserTab = () => {
+    setMenu(null);
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create && chrome.runtime?.getURL) {
+      void chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
+      return;
+    }
+    window.open(window.location.href, '_blank', 'noopener');
+  };
+
+  const runEditAction = async (action: () => EditActionResult | Promise<EditActionResult>) => {
+    setMenu(null);
+    const result = await action();
+    if (!result.ok && result.message) toast(result.message, 'warning');
+  };
+
+  const keepFocusOnMouseDown = (event: MouseEvent) => event.preventDefault();
+
   return (
     <header className="titlebar">
       <div className="brand" title="Egret API Studio">
         <span className="brand-mark">
           <Feather size={15} strokeWidth={2.2} />
         </span>
-        <span className="brand-name">EGRET</span>
-        <span className="brand-sub">API STUDIO</span>
       </div>
+
+      <nav className="app-menubar" aria-label="应用菜单栏">
+        <div className="menu-anchor">
+          <button
+            type="button"
+            className={`menubar-btn ${menu === 'app' ? 'active' : ''}`}
+            onClick={() => setMenu(menu === 'app' ? null : 'app')}
+            aria-haspopup="menu"
+          >
+            应用
+          </button>
+          {menu === 'app' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div className="dropdown app-menu" role="menu">
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => {
+                    setMenu(null);
+                    openSidePanel('settings');
+                  }}
+                >
+                  <Settings2 size={13} />
+                  <span className="flex-1">打开设置…</span>
+                </button>
+                <div className="dropdown-sep" />
+                <button type="button" className="dropdown-item" onClick={handleNewRequest}>
+                  <FilePlus size={13} />
+                  <span className="flex-1">新建请求</span>
+                  <span className="dropdown-shortcut">Ctrl+N</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={handleCloseRequest}
+                  disabled={!activeRequestId}
+                  title={activeRequestId ? '关闭当前请求' : '当前没有打开的请求'}
+                >
+                  <FileX size={13} />
+                  <span className="flex-1">关闭请求</span>
+                </button>
+                <button type="button" className="dropdown-item" onClick={handleNewFolder}>
+                  <FolderPlus size={13} />
+                  <span className="flex-1">新建文件夹</span>
+                </button>
+                <div className="dropdown-sep" />
+                <button type="button" className="dropdown-item" onClick={handleNewBrowserTab}>
+                  <SquarePlus size={13} />
+                  <span className="flex-1">新建标签页</span>
+                  <span className="dropdown-meta">浏览器</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="menu-anchor">
+          <button
+            type="button"
+            className={`menubar-btn ${menu === 'edit' ? 'active' : ''}`}
+            onMouseDown={keepFocusOnMouseDown}
+            onClick={() => setMenu(menu === 'edit' ? null : 'edit')}
+            aria-haspopup="menu"
+          >
+            编辑
+          </button>
+          {menu === 'edit' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div className="dropdown edit-menu" role="menu">
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onMouseDown={keepFocusOnMouseDown}
+                  onClick={() => void runEditAction(editUndo)}
+                >
+                  <Undo2 size={13} />
+                  <span className="flex-1">撤销</span>
+                  <span className="dropdown-shortcut">Ctrl+Z</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onMouseDown={keepFocusOnMouseDown}
+                  onClick={() => void runEditAction(editRedo)}
+                >
+                  <Redo2 size={13} />
+                  <span className="flex-1">恢复</span>
+                  <span className="dropdown-shortcut">Ctrl+Y</span>
+                </button>
+                <div className="dropdown-sep" />
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onMouseDown={keepFocusOnMouseDown}
+                  onClick={() => void runEditAction(editCopy)}
+                >
+                  <Copy size={13} />
+                  <span className="flex-1">复制</span>
+                  <span className="dropdown-shortcut">Ctrl+C</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onMouseDown={keepFocusOnMouseDown}
+                  onClick={() => void runEditAction(editPaste)}
+                >
+                  <ClipboardPaste size={13} />
+                  <span className="flex-1">粘贴</span>
+                  <span className="dropdown-shortcut">Ctrl+V</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="menu-anchor">
+          <button
+            type="button"
+            className={`menubar-btn ${menu === 'help' ? 'active' : ''}`}
+            onClick={() => setMenu(menu === 'help' ? null : 'help')}
+            aria-haspopup="menu"
+          >
+            帮助
+          </button>
+          {menu === 'help' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div className="dropdown help-menu" role="menu">
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => {
+                    setMenu(null);
+                    openSidePanel('about');
+                  }}
+                >
+                  <Info size={13} />
+                  <span className="flex-1">关于</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </nav>
 
       <div className="titlebar-divider" />
 

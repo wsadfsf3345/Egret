@@ -195,6 +195,8 @@ export type DialogState =
   | { type: 'docs'; scope: DocsScope }
   | null;
 
+export type SidePanelState = 'about' | 'settings' | null;
+
 export interface Toast {
   id: string;
   kind: 'info' | 'success' | 'warning' | 'error';

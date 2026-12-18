@@ -7,6 +7,7 @@ import { Explorer } from './components/Explorer';
 import { RequestEditor } from './components/RequestEditor';
 import { RequestTabs } from './components/RequestTabs';
 import { ResponsePanel } from './components/ResponsePanel';
+import { SidePanel } from './components/SidePanel';
 import { StatusBar } from './components/StatusBar';
 import { TitleBar } from './components/TitleBar';
 import { ToastHost } from './components/ToastHost';
@@ -72,9 +73,9 @@ export default function App() {
     return (
       <div className="boot-screen">
         <div className="boot-mark">
-          <Feather size={22} />
+          <Feather size={20} />
         </div>
-        <div className="boot-title">EGRET API STUDIO</div>
+        <div className="boot-title">Egret API Studio</div>
         <div className="boot-sub">正在恢复工作区…</div>
       </div>
     );
@@ -87,56 +88,59 @@ export default function App() {
     <div className="app">
       <TitleBar />
 
-      <div className="workbench">
-        <Group
-          id="egret-explorer-group"
-          orientation="horizontal"
-          className="workbench-group"
-          defaultLayout={explorerLayout.defaultLayout}
-          onLayoutChanged={explorerLayout.onLayoutChanged}
-        >
-          <Panel id="explorer" defaultSize={272} minSize={200} maxSize={480} className="explorer-panel">
-            <Explorer />
-          </Panel>
-          <Separator className="resize-separator" />
-          <Panel id="main" minSize={460} className="main-panel">
-            <main className="main-area">
-              <RequestTabs />
-              <div className="main-body">
-                {activeRequest ? (
-                  <Group
-                    key={`${mainOrientation}-${workspace?.id ?? ''}`}
-                    id={`egret-main-group-${mainOrientation}`}
-                    orientation={mainOrientation}
-                    className="main-split"
-                    defaultLayout={mainLayout.defaultLayout}
-                    onLayoutChanged={mainLayout.onLayoutChanged}
-                  >
-                    <Panel
-                      id="request"
-                      defaultSize="50%"
-                      minSize={isNarrow ? 190 : 340}
-                      className="split-panel request-panel"
+      <div className="app-body">
+        <div className="workbench">
+          <Group
+            id="egret-explorer-group"
+            orientation="horizontal"
+            className="workbench-group"
+            defaultLayout={explorerLayout.defaultLayout}
+            onLayoutChanged={explorerLayout.onLayoutChanged}
+          >
+            <Panel id="explorer" defaultSize={272} minSize={200} maxSize={480} className="explorer-panel">
+              <Explorer />
+            </Panel>
+            <Separator className="resize-separator" />
+            <Panel id="main" minSize={460} className="main-panel">
+              <main className="main-area">
+                <RequestTabs />
+                <div className="main-body">
+                  {activeRequest ? (
+                    <Group
+                      key={`${mainOrientation}-${workspace?.id ?? ''}`}
+                      id={`egret-main-group-${mainOrientation}`}
+                      orientation={mainOrientation}
+                      className="main-split"
+                      defaultLayout={mainLayout.defaultLayout}
+                      onLayoutChanged={mainLayout.onLayoutChanged}
                     >
-                      <RequestEditor key={`${workspace?.id ?? ''}:${activeRequest.id}`} requestId={activeRequest.id} />
-                    </Panel>
-                    <Separator className={`resize-separator ${isNarrow ? 'horizontal' : 'vertical'}`} />
-                    <Panel
-                      id="response"
-                      defaultSize="50%"
-                      minSize={isNarrow ? 170 : 280}
-                      className="split-panel response-panel-wrap"
-                    >
-                      <ResponsePanel requestId={activeRequest.id} />
-                    </Panel>
-                  </Group>
-                ) : (
-                  <WorkspaceOverview />
-                )}
-              </div>
-            </main>
-          </Panel>
-        </Group>
+                      <Panel
+                        id="request"
+                        defaultSize="50%"
+                        minSize={isNarrow ? 190 : 340}
+                        className="split-panel request-panel"
+                      >
+                        <RequestEditor key={`${workspace?.id ?? ''}:${activeRequest.id}`} requestId={activeRequest.id} />
+                      </Panel>
+                      <Separator className={`resize-separator ${isNarrow ? 'horizontal' : 'vertical'}`} />
+                      <Panel
+                        id="response"
+                        defaultSize="50%"
+                        minSize={isNarrow ? 170 : 280}
+                        className="split-panel response-panel-wrap"
+                      >
+                        <ResponsePanel requestId={activeRequest.id} />
+                      </Panel>
+                    </Group>
+                  ) : (
+                    <WorkspaceOverview />
+                  )}
+                </div>
+              </main>
+            </Panel>
+          </Group>
+        </div>
+        <SidePanel />
       </div>
 
       <StatusBar />
