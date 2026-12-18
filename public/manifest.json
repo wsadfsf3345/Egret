@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Egret API Studio",
+  "short_name": "Egret",
+  "version": "0.0.1",
+  "description": "硬核 IDE 风格的浏览器 API 调试工作台：工作区、集合、环境变量、cURL 生成与 Markdown API 文档。",
+  "offline_enabled": true,
+  "permissions": ["storage", "unlimitedStorage"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "打开 Egret API Studio",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

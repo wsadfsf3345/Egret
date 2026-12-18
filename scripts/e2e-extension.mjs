@@ -1,0 +1,496 @@
+// End-to-end verification of the built MV3 extension in local Edge.
+// Loads dist/ as an unpacked extension, opens the extension page and drives it
+// against a local mock API server (no CORS headers, proving the background
+// service worker performs the cross-origin fetch).
+//
+// Run: npm run build && node scripts/e2e-extension.mjs
+import { chromium } from 'playwright-core';
+import http from 'node:http';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const EDGE = process.env.EGRET_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const distDir = resolve('dist');
+const shotsDir = process.env.EGRET_SHOTS || resolve(tmpdir(), 'egret-e2e');
+await mkdir(shotsDir, { recursive: true });
+
+const failures = [];
+function check(condition, message) {
+  if (condition) {
+    console.log('  ✓', message);
+  } else {
+    failures.push(message);
+    console.log('  ✗', message);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Mock API server (deliberately no CORS headers)                      */
+/* ------------------------------------------------------------------ */
+const echoRequests = [];
+const server = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = Buffer.concat(chunks).toString('utf8');
+  const url = new URL(req.url, 'http://localhost');
+  const sendJson = (status, data, extra = {}) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...extra });
+    res.end(JSON.stringify(data));
+  };
+  if (url.pathname === '/todos/1') {
+    sendJson(200, { userId: 1, id: 1, title: 'mock todo', completed: false, nested: { owner: 'egret' } });
+  } else if (url.pathname === '/todos') {
+    const limit = Number(url.searchParams.get('_limit') || 3);
+    sendJson(200, Array.from({ length: limit }, (_, i) => ({ userId: 1, id: i + 1, title: `todo ${i + 1}` })));
+  } else if (url.pathname === '/echo') {
+    echoRequests.push({ method: req.method, headers: req.headers, body, url: req.url });
+    sendJson(200, { method: req.method, url: req.url, headers: req.headers, body, echo: 'ok' });
+  } else if (url.pathname === '/status/404') {
+    sendJson(404, { error: 'not found' });
+  } else if (url.pathname === '/text') {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('hello plain text');
+  } else if (url.pathname === '/html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><body><h1 id="mock">Mock HTML</h1><script>window.parent.postMessage("pwn", "*")</script></body></html>');
+  } else if (url.pathname === '/image') {
+    // 1x1 red PNG
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lV0z4QAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    res.end(png);
+  } else if (url.pathname === '/binary') {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+    res.end(Buffer.from([0, 1, 2, 3, 250, 251, 252, 253, 254, 255]));
+  } else {
+    sendJson(404, { error: 'unknown route' });
+  }
+});
+await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+const port = server.address().port;
+const base = `http://127.0.0.1:${port}`;
+console.log('Mock API:', base);
+
+/* ------------------------------------------------------------------ */
+/* Launch Edge with the unpacked extension                             */
+/* ------------------------------------------------------------------ */
+const userDataDir = await mkdtemp(join(tmpdir(), 'egret-edge-'));
+const context = await chromium.launchPersistentContext(userDataDir, {
+  executablePath: EDGE,
+  headless: true,
+  viewport: { width: 1440, height: 900 },
+  args: [
+    `--disable-extensions-except=${distDir}`,
+    `--load-extension=${distDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+  ],
+});
+
+try {
+  let [worker] = context.serviceWorkers();
+  if (!worker) worker = await context.waitForEvent('serviceworker', { timeout: 15000 });
+  const extensionId = new URL(worker.url()).host;
+  console.log('Extension loaded, id =', extensionId);
+
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  page.on('pageerror', (err) => errors.push('PAGEERROR: ' + err.message));
+
+  await page.goto(`chrome-extension://${extensionId}/index.html`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.workbench', { timeout: 10000 });
+  await page.waitForTimeout(500);
+  check((await page.title()) === 'Egret API Studio', '扩展页面正常加载（index.html）');
+  check(await page.locator('.panel-explorer').isVisible(), '资源管理器可见');
+  check((await page.locator('.tree-request-row').count()) === 5, '示例工作区包含 5 个请求');
+
+  /* ---------------- URL editor + params sync ---------------------- */
+  await page.locator('.tree-request-row', { hasText: '待办详情' }).click();
+  await page.waitForTimeout(250);
+  const urlInput = page.locator('.url-input');
+  await urlInput.fill('{{baseUrl}}/echo?foo=bar&x=1');
+  await urlInput.press('Tab');
+  await page.waitForTimeout(200);
+  const paramKeys = await page.locator('.kv-row .kv-input-key').evaluateAll((els) => els.map((el) => el.value));
+  check(paramKeys.join(',') === 'foo,x', `URL 输入 ?foo=bar&x=1 同步到参数表（实际: ${paramKeys.join(',')}）`);
+
+  // Change base URL for this request to our mock server.
+  await urlInput.fill(`${base}/echo?foo=bar&x=1`);
+  await urlInput.press('Tab');
+  await page.waitForTimeout(200);
+
+  /* ---------------- Bypass CORS via background fetch --------------- */
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForSelector('.status-pill', { timeout: 10000 });
+  await page.waitForTimeout(500);
+  const summary = (await page.locator('.response-header').innerText()).replace(/\n/g, ' | ');
+  check(/200 OK/.test(summary), `扩展后台 fetch 成功返回 200（${summary}）`);
+  const responseBody = await page.locator('.response-content').innerText();
+  check(responseBody.includes('"echo": "ok"') && responseBody.includes('foo=bar'), '响应体显示 mock /echo 返回内容（含查询参数）');
+  check(echoRequests.length === 1 && echoRequests[0].url === '/echo?foo=bar&x=1', 'mock 服务器收到带查询参数的 GET 请求');
+
+  // Params table -> URL sync: disable x row? Just add a row via table add button and check URL.
+  await page.getByRole('tab', { name: /参数/ }).click();
+  await page.locator('.kv-add').click();
+  await page.waitForTimeout(150);
+  const newKey = page.locator('.kv-row .kv-input-key').last();
+  const newVal = page.locator('.kv-row .kv-col-value input').last();
+  await newKey.fill('added');
+  await newVal.fill('yes');
+  await newVal.press('Tab');
+  await page.waitForTimeout(200);
+  check((await urlInput.inputValue()).includes('added=yes'), '参数表新增行实时同步到 URL 输入框');
+  await page.screenshot({ path: join(shotsDir, '01-echo-response.png') });
+
+  /* ---------------- JSON body + POST + response key completion ---- */
+  await page.locator('.tree-request-row', { hasText: '创建文章' }).click();
+  await page.waitForTimeout(300);
+  await urlInput.fill(`${base}/echo`);
+  await urlInput.press('Tab');
+  await page.getByRole('tab', { name: /请求体/ }).click();
+  await page.waitForTimeout(200);
+  check(await page.locator('.body-status.valid').isVisible(), '示例 JSON 请求体显示为合法');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(1200);
+  check(echoRequests.some((r) => r.method === 'POST' && r.body.includes('Egret API Studio')), 'POST JSON 请求体到达 mock 服务器');
+  check(echoRequests.some((r) => /application\/json/i.test(r.headers['content-type'] || '')), '自动附带 Content-Type: application/json');
+  const echoSummary = await page.locator('.response-header').innerText();
+  check(/200 OK/.test(echoSummary), 'POST /echo 返回 200');
+
+  // Switch body to a request whose last response contains userId/title hints.
+  await page.locator('.tree-request-row', { hasText: '待办详情' }).click();
+  await page.waitForTimeout(300);
+  await urlInput.fill(`${base}/todos/1`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(1000);
+  const todoText = await page.locator('.response-content').innerText();
+  check(todoText.includes('mock todo') && todoText.includes('"owner": "egret"'), 'GET /todos/1 返回并美化 JSON 响应');
+
+  // Generate a JSON response on the same request, then test completion in its body editor.
+  await page.locator('.tree-request-row', { hasText: '创建文章' }).click();
+  await page.waitForTimeout(300);
+  await page.locator('.url-input').fill(`${base}/todos/1`);
+  await page.locator('.url-input').press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(900);
+  const createTodoText = await page.locator('.response-content').innerText();
+  check(createTodoText.includes('mock todo') && createTodoText.includes('"owner": "egret"'), '同一请求获取 JSON 响应作为补全数据源');
+  await page.getByRole('tab', { name: /请求体/ }).click();
+  await page.waitForTimeout(250);
+  const cm = page.locator('.body-raw-wrap .cm-content');
+  await cm.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('{');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Control+Space');
+  await page.waitForTimeout(500);
+  const completionText = await page.locator('.cm-tooltip-autocomplete').innerText().catch(() => '');
+  check(completionText.includes('owner') || completionText.includes('title') || completionText.includes('userId'), `JSON 补全弹出并包含响应字段（${completionText.slice(0, 80).replace(/\n/g, ' ')}）`);
+  await page.screenshot({ path: join(shotsDir, '02-json-completion.png') });
+  await page.keyboard.press('Escape');
+
+  /* ---------------- Error / 404 display ---------------------------- */
+  await page.locator('.tree-request-row', { hasText: '待办详情' }).click();
+  await page.waitForTimeout(250);
+  await urlInput.fill(`${base}/status/404`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(900);
+  const s404 = await page.locator('.response-header').innerText();
+  check(/404/.test(s404) && (await page.locator('.status-pill.tone-client').count()) === 1, '404 响应以 client tone 显示');
+  await urlInput.fill('http://127.0.0.1:1/unreachable');
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(1500);
+  check(await page.locator('.response-error').isVisible(), '网络失败时显示错误面板');
+  await page.screenshot({ path: join(shotsDir, '03-error-response.png') });
+
+  /* ---------------- Environment modal + variable switching -------- */
+  // Create a new environment with a mock baseUrl via the UI.
+  await page.locator('.env-switch').click();
+  await page.getByRole('button', { name: /管理环境变量/ }).click();
+  await page.waitForSelector('.env-modal');
+  await page.getByRole('button', { name: /新建环境/ }).click();
+  await page.waitForTimeout(200);
+  const envName = page.locator('.env-name-input');
+  await envName.fill('Mock 环境');
+  await envName.press('Tab');
+  await page.getByRole('button', { name: /添加变量/ }).click();
+  await page.waitForTimeout(150);
+  const envKeys = page.locator('.env-row .env-col-key input');
+  const envVals = page.locator('.env-row .env-col-value input.kv-input');
+  await envKeys.last().fill('baseUrl');
+  await envVals.last().fill(base);
+  await envVals.last().press('Tab');
+  await page.waitForTimeout(200);
+  // mark secret toggle test on second variable
+  await page.getByRole('button', { name: /添加变量/ }).click();
+  await envKeys.last().fill('apiToken');
+  await envVals.last().fill('top-secret-token');
+  await envVals.last().press('Tab');
+  await page.locator('.env-row .secret-toggle').last().click();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: join(shotsDir, '04-env-modal.png') });
+  await page.locator('.env-modal .modal-footer button', { hasText: '完成' }).click();
+  await page.waitForTimeout(250);
+
+  // Switch active environment to Mock 环境.
+  await page.locator('.env-switch').click();
+  await page.getByRole('button', { name: /Mock 环境/ }).click();
+  await page.waitForTimeout(250);
+  await page.locator('.tree-request-row', { hasText: '待办详情' }).click();
+  await page.waitForTimeout(300);
+  await urlInput.fill('{{baseUrl}}/todos/1');
+  await urlInput.press('Tab');
+  await page.waitForTimeout(150);
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(1000);
+  const envResp = await page.locator('.response-content').innerText();
+  check(envResp.includes('mock todo'), '切换到新建环境后 {{baseUrl}} 解析到 Mock 服务器并成功响应');
+  await page.screenshot({ path: join(shotsDir, '05-env-switched.png') });
+
+  /* ---------------- Generated code tab ---------------------------- */
+  await page.getByRole('tab', { name: /生成代码/ }).click();
+  await page.waitForTimeout(300);
+  const codegen = await page.locator('.codegen-pane').innerText();
+  check(codegen.includes('curl --request GET') && codegen.includes(`${base}/todos/1`), '生成代码显示解析变量后的 cURL');
+  await page.locator('.codegen-toolbar .check-label').click();
+  await page.waitForTimeout(250);
+  const codegenRaw = await page.locator('.codegen-pane').innerText();
+  check(codegenRaw.includes('{{baseUrl}}/todos/1'), '关闭“解析环境变量”后生成代码保留 {{baseUrl}} 占位符');
+  await page.screenshot({ path: join(shotsDir, '06-codegen.png') });
+  await page.locator('.codegen-toolbar .check-label').click();
+
+  /* ---------------- Docs modal ------------------------------------ */
+  await page.getByRole('button', { name: /API 文档/ }).click();
+  await page.waitForSelector('.md-preview');
+  await page.waitForTimeout(500);
+  check((await page.locator('.md-preview h1').innerText()).includes('默认工作区 API 文档'), '文档预览渲染标题');
+  check((await page.locator('.md-preview h2').count()) >= 3, '文档预览渲染章节标题');
+  const tocHrefs = await page.locator('.md-preview a[href^="#"]').evaluateAll((els) => els.map((a) => a.getAttribute('href')));
+  const missingAnchors = [];
+  for (const href of tocHrefs) {
+    const id = decodeURIComponent(href.slice(1));
+    if ((await page.locator(`.md-preview [id="${id.replace(/"/g, '\\"')}"]`).count()) === 0) missingAnchors.push(href);
+  }
+  check(tocHrefs.length === 7 && missingAnchors.length === 0, `文档目录 ${tocHrefs.length} 个锚点全部可定位（缺失: ${missingAnchors.join(',') || '无'}）`);
+  check((await page.locator('.md-preview pre code.hljs').count()) > 0, '代码块语法高亮生效');
+  check((await page.locator('.md-preview').innerText()).includes('top-secret-token') === false, '文档默认不包含敏感变量明文');
+  // Click the first TOC link and ensure page scroll position moves.
+  const beforeScroll = await page.locator('.md-preview').evaluate((el) => el.scrollTop);
+  await page.locator('.md-preview a[href^="#"]').nth(1).click();
+  await page.waitForTimeout(600);
+  const afterScroll = await page.locator('.md-preview').evaluate((el) => el.scrollTop);
+  check(afterScroll !== beforeScroll || afterScroll > 0, `点击目录后预览滚动（${beforeScroll} → ${afterScroll}）`);
+  await page.locator('.docs-toolbar .segmented button', { hasText: 'Markdown 源码' }).click();
+  await page.waitForTimeout(300);
+  const mdSource = await page.locator('.docs-source').innerText();
+  check(mdSource.includes('# 默认工作区 API 文档') && mdSource.includes('## 目录') && mdSource.includes('{{baseUrl}}/todos/1'), 'Markdown 源码视图显示生成的文档内容');
+  await page.locator('.docs-toolbar .segmented button', { hasText: '预览' }).click();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: join(shotsDir, '07-docs-modal.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  // Return the response panel to the body tab before checking subsequent responses.
+  await page.locator('.response-tabs .request-tab', { hasText: '响应体' }).click();
+  await page.waitForTimeout(200);
+
+  /* ---------------- URLs with query through extension ------------ */
+  await page.getByRole('tab', { name: /^参数/ }).click();
+  await urlInput.fill(`${base}/todos?_limit=4&_page=1`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(900);
+  const todosText = await page.locator('.response-content').innerText();
+  check((todosText.match(/"id":/g) || []).length === 4, '查询参数 _limit=4 生效，返回 4 条待办');
+
+  /* ---------------- Plain text, HTML sandbox, image, binary ------ */
+  await urlInput.fill(`${base}/text`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(800);
+  check((await page.locator('.response-content').innerText()).includes('hello plain text'), '纯文本响应显示正常');
+
+  await urlInput.fill(`${base}/html`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(800);
+  // HTML response should show preview toggle with sandboxed iframe.
+  const htmlPreviewBtn = page.locator('.response-tabs .segmented button', { hasText: /预览/ });
+  if ((await htmlPreviewBtn.count()) > 0) {
+    await htmlPreviewBtn.click();
+    await page.waitForTimeout(300);
+    const frame = page.locator('.response-html-frame');
+    check((await frame.count()) === 1 && (await frame.getAttribute('sandbox')) === '', 'HTML 响应预览使用 sandbox="" 的 iframe');
+    await page.screenshot({ path: join(shotsDir, '08-html-preview.png') });
+  } else {
+    check(false, 'HTML 响应应提供预览切换');
+  }
+
+  await urlInput.fill(`${base}/image`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(800);
+  check((await page.locator('.response-image').count()) === 1, '图片响应渲染 <img> 预览');
+  await urlInput.fill(`${base}/binary`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForTimeout(800);
+  check((await page.locator('.hex-dump').count()) === 1 && (await page.locator('.response-content').innerText()).includes('00 01 02 03'), '二进制响应显示 hex dump');
+
+  /* ---------------- Persistence across reload --------------------- */
+  // Add a folder and rename a request, then reload and verify persisted state.
+  await page.locator('.panel-header-actions button[title="新建根文件夹"]').click();
+  await page.waitForTimeout(250);
+  const renameInput = page.locator('.tree-rename-input');
+  if ((await renameInput.count()) > 0) {
+    await renameInput.fill('持久化文件夹');
+    await renameInput.press('Enter');
+  }
+  await page.waitForTimeout(400);
+  check((await page.locator('.tree-label', { hasText: '持久化文件夹' }).count()) === 1, '资源管理器可新建文件夹并重命名');
+  // Rename request via context menu.
+  await page.locator('.tree-request-row', { hasText: '待办详情' }).click({ button: 'right' });
+  await page.waitForSelector('.ctx-menu');
+  await page.locator('.ctx-item', { hasText: /重命名/ }).click();
+  await page.waitForTimeout(200);
+  await page.locator('.tree-rename-input').fill('Mock 详情');
+  await page.locator('.tree-rename-input').press('Enter');
+  await page.waitForTimeout(500);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.workbench');
+  await page.waitForTimeout(800);
+  check((await page.locator('.tree-label', { hasText: '持久化文件夹' }).count()) === 1, '刷新后新建文件夹仍存在（chrome.storage 持久化）');
+  check((await page.locator('.tree-label', { hasText: 'Mock 详情' }).count()) === 1, '刷新后重命名的请求仍存在');
+  const activeEnvLabel = await page.locator('.env-switch .titlebar-btn-label').innerText();
+  check(activeEnvLabel.includes('Mock 环境'), `刷新后当前环境保持为 Mock 环境（${activeEnvLabel}）`);
+
+  /* ---------------- Export / import legacy ----------------------- */
+  // Trigger workspace export download via UI and verify valid JSON file.
+  await page.locator('.titlebar .titlebar-btn', { hasText: /^导出/ }).click();
+  await page.waitForSelector('.export-menu');
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 8000 }),
+    page.locator('.export-menu .dropdown-item', { hasText: '导出当前工作区' }).click(),
+  ]);
+  const downloadPath = await download.path();
+  const { readFile, writeFile } = await import('node:fs/promises');
+  const exportedText = await readFile(downloadPath, 'utf8');
+  let exported = null;
+  try {
+    exported = JSON.parse(exportedText);
+  } catch {
+    exported = null;
+  }
+  check(exported?.format === 'egret-workspace', `导出工作区生成有效 .egret.json（${download.suggestedFilename()}）`);
+  check(exported?.workspace?.requests && Object.keys(exported.workspace.requests).length === 5, '导出文件包含全部 5 个请求');
+
+  /* ---------------- Import Postman collection via UI -------------- */
+  const importPath = join(shotsDir, 'postman-e2e.json');
+  await writeFile(
+    importPath,
+    JSON.stringify({
+      info: {
+        name: 'E2E 导入集合',
+        schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
+      },
+      item: [
+        {
+          name: '导入的请求',
+          request: {
+            method: 'DELETE',
+            header: [{ key: 'Accept', value: 'application/json' }],
+            url: 'https://example.com/imported',
+          },
+        },
+      ],
+    }),
+  );
+  const [fileChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('.titlebar .titlebar-btn', { hasText: '导入' }).click(),
+  ]);
+  await fileChooser.setFiles(importPath);
+  await page.waitForTimeout(800);
+  const toastText = await page.locator('.toast-host').innerText().catch(() => '');
+  check(
+    (await page.locator('.tree-label', { hasText: '导入的请求' }).count()) === 1,
+    '通过界面导入 Postman Collection，请求出现在资源管理器',
+  );
+  check(toastText.includes('E2E 导入集合'), `导入后提示成功（${toastText.replace(/\n/g, ' ').slice(0, 48)}）`);
+  check(
+    (await page.locator('.request-name-input').inputValue().catch(() => '')) === '导入的请求',
+    '导入后的请求自动打开',
+  );
+
+  /* ---------------- Multi-workspace management -------------------- */
+  await page.locator('.workspace-switch').click();
+  await page.locator('.workspace-menu .dropdown-item', { hasText: '新建工作区' }).click();
+  await page.waitForSelector('.modal');
+  await page.locator('.modal input.text-input').first().fill('第二工作区');
+  await page.locator('.modal .modal-footer .btn-primary', { hasText: '保存' }).click();
+  await page.waitForTimeout(600);
+  check(
+    (await page.locator('.workspace-switch .titlebar-btn-label').innerText()) === '第二工作区',
+    '新建并切换到「第二工作区」',
+  );
+  check(
+    (await page.locator('.overview-title').innerText().catch(() => '')).includes('第二工作区'),
+    '新工作区打开空白概览页',
+  );
+  await page.locator('.panel-header-actions button[title="新建请求"]').click();
+  await page.waitForTimeout(250);
+  await page.locator('.tree-rename-input').fill('新工作区请求');
+  await page.locator('.tree-rename-input').press('Enter');
+  await page.waitForTimeout(400);
+  check((await page.locator('.tree-label', { hasText: '新工作区请求' }).count()) === 1, '新工作区可创建并重命名请求');
+  await page.locator('.workspace-switch').click();
+  const workspaceItems = await page.locator('.workspace-menu .dropdown-item').allInnerTexts();
+  check(
+    workspaceItems.some((text) => text.includes('第二工作区')) && workspaceItems.some((text) => text.includes('默认工作区')),
+    '工作区下拉列出多个工作区',
+  );
+  await page.locator('.workspace-menu .dropdown-item', { hasText: '默认工作区' }).click();
+  await page.waitForTimeout(500);
+  check(
+    (await page.locator('.tree-label', { hasText: '导入的请求' }).count()) === 1 &&
+      (await page.locator('.tree-label', { hasText: '新工作区请求' }).count()) === 0,
+    '切换工作区后各自的数据互相隔离',
+  );
+  await page.screenshot({ path: join(shotsDir, '09-final.png') });
+
+  // The HTML preview iframe is sandboxed without allow-scripts, so the browser
+  // logs a "Blocked script execution" error for the mock page's inline script.
+  // That error is expected and proves the sandbox is working.
+  const expectedSandboxBlocks = errors.filter((message) => message.includes("Blocked script execution in 'about:srcdoc'"));
+  const unexpectedErrors = errors.filter((message) => !message.includes("Blocked script execution in 'about:srcdoc'"));
+  check(expectedSandboxBlocks.length > 0, 'HTML 预览沙箱阻止了响应内联脚本执行');
+  check(unexpectedErrors.length === 0, `页面控制台无其他错误（${unexpectedErrors.slice(0, 3).join(' ; ') || '无'}）`);
+
+  /* ---------------- Service worker sanity ------------------------ */
+  const workerErrors = [];
+  worker.on('console', (msg) => {
+    if (msg.type() === 'error') workerErrors.push(msg.text());
+  });
+  const swTargets = context.serviceWorkers().map((w) => w.url());
+  check(swTargets.some((u) => u.endsWith('/background.js')), `MV3 service worker 运行中（${swTargets.join(', ')}）`);
+  check(workerErrors.length === 0, 'service worker 控制台无错误');
+} finally {
+  await context.close().catch(() => {});
+  await new Promise((r) => server.close(r));
+  await rm(userDataDir, { recursive: true, force: true }).catch(() => {});
+}
+
+if (failures.length > 0) {
+  console.error(`\n${failures.length} 项检查失败:`);
+  for (const failure of failures) console.error(' -', failure);
+  process.exit(1);
+}
+console.log('\n全部 E2E 检查通过。截图目录:', shotsDir);

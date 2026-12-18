@@ -1,0 +1,719 @@
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { immer } from 'zustand/middleware/immer';
+import {
+  type ApiRequest,
+  type AuthConfig,
+  type BodyType,
+  type DialogState,
+  type EnvVariable,
+  type Environment,
+  type KeyValueItem,
+  type RequestBody,
+  type ResponseRecord,
+  type Toast,
+  type TreeNode,
+  type Workspace,
+} from '../types';
+import {
+  KNOWN_CONTENT_TYPES,
+  contentTypeForBodyType,
+  createEnvironment,
+  createFolder,
+  createInitialState,
+  createRequest,
+  createWorkspace as makeWorkspace,
+  makeKeyValue,
+} from '../lib/defaults';
+import { newId, now } from '../lib/id';
+import { type ImportedCollection, type ImportedWorkspace, type ParsedImport } from '../lib/importExport';
+import { prepareRequest, syncParamsFromUrlInput } from '../lib/request';
+import { appStorage } from '../lib/storage';
+import { sendWireRequest } from '../lib/transport';
+import {
+  cloneRootNodes,
+  cloneSubtree,
+  collectRequestIds,
+  collectTreeRequestIds,
+  findNodeLocation,
+  insertNode,
+  moveNode as moveTreeNode,
+  nextActiveTab,
+  removeNode,
+  updateNode,
+} from '../lib/tree';
+
+const sendTokens = new Map<string, number>();
+
+function activeWorkspace(draft: { workspaces: Workspace[]; activeWorkspaceId: string }): Workspace | undefined {
+  return draft.workspaces.find((ws) => ws.id === draft.activeWorkspaceId);
+}
+
+function openTab(ws: Workspace, requestId: string): void {
+  if (!ws.openTabs.includes(requestId)) ws.openTabs.push(requestId);
+  ws.activeTabId = requestId;
+}
+
+function countRequests(tree: TreeNode[], requests: Record<string, ApiRequest>): number {
+  return collectTreeRequestIds(tree).filter((id) => Boolean(requests[id])).length;
+}
+
+export interface AppState {
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
+  hydrated: boolean;
+  responses: Record<string, ResponseRecord>;
+  toasts: Toast[];
+  dialog: DialogState;
+  selectedNodeId: string | null;
+
+  setHydrated: () => void;
+
+  /* Workspaces */
+  createWorkspace: (name: string, description?: string) => string;
+  updateWorkspace: (id: string, patch: { name?: string; description?: string }) => void;
+  deleteWorkspace: (id: string) => boolean;
+  duplicateWorkspace: (id: string) => string | null;
+  setActiveWorkspace: (id: string) => void;
+
+  /* Tree */
+  addRequest: (parentFolderId: string | null, options?: { name?: string; open?: boolean }) => string;
+  addFolder: (parentFolderId: string | null, name?: string) => string;
+  toggleFolder: (folderId: string) => void;
+  renameFolder: (folderId: string, name: string) => void;
+  renameRequest: (requestId: string, name: string) => void;
+  deleteNode: (nodeId: string) => void;
+  duplicateNode: (nodeId: string) => string | null;
+  moveNode: (dragId: string, targetFolderId: string | null) => void;
+
+  /* Requests */
+  updateRequest: (requestId: string, patch: Partial<Omit<ApiRequest, 'id' | 'createdAt'>>) => void;
+  setRequestUrl: (requestId: string, rawInput: string) => void;
+  setRequestParams: (requestId: string, params: KeyValueItem[]) => void;
+  setRequestBody: (requestId: string, body: RequestBody) => void;
+  setBodyType: (requestId: string, type: BodyType) => void;
+  setRequestAuth: (requestId: string, auth: AuthConfig) => void;
+  setRequestDescription: (requestId: string, description: string) => void;
+
+  /* Tabs */
+  openRequest: (requestId: string) => void;
+  closeTab: (requestId: string) => void;
+  setActiveTab: (requestId: string) => void;
+  closeOtherTabs: (requestId: string) => void;
+
+  /* Environments */
+  addEnvironment: (name?: string) => string;
+  updateEnvironment: (envId: string, patch: { name?: string }) => void;
+  deleteEnvironment: (envId: string) => void;
+  duplicateEnvironment: (envId: string) => string | null;
+  setActiveEnvironment: (envId: string | null) => void;
+  setEnvVariables: (envId: string, variables: EnvVariable[]) => void;
+
+  /* Import */
+  applyImport: (parsed: ParsedImport) => string;
+
+  /* Responses */
+  sendRequest: (requestId: string) => Promise<void>;
+  clearResponse: (requestId: string) => void;
+
+  /* UI */
+  openDialog: (dialog: NonNullable<DialogState>) => void;
+  closeDialog: () => void;
+  setSelectedNodeId: (id: string | null) => void;
+  toast: (message: string, kind?: Toast['kind']) => void;
+  removeToast: (id: string) => void;
+}
+
+const initial = createInitialState();
+
+export const useAppStore = create<AppState>()(
+  persist(
+    immer((set, get) => ({
+      workspaces: initial.workspaces,
+      activeWorkspaceId: initial.activeWorkspaceId,
+      hydrated: false,
+      responses: {},
+      toasts: [],
+      dialog: null,
+      selectedNodeId: initial.workspaces[0]?.openTabs[0] ?? null,
+
+      setHydrated: () =>
+        set((draft) => {
+          draft.hydrated = true;
+        }),
+
+      /* ------------------------- Workspaces ------------------------- */
+      createWorkspace: (name, description = '') => {
+        const workspace = makeWorkspace(name.trim() || '新工作区', description.trim());
+        set((draft) => {
+          draft.workspaces.push(workspace);
+          draft.activeWorkspaceId = workspace.id;
+          draft.selectedNodeId = null;
+        });
+        return workspace.id;
+      },
+
+      updateWorkspace: (id, patch) => {
+        set((draft) => {
+          const ws = draft.workspaces.find((item) => item.id === id);
+          if (!ws) return;
+          if (patch.name !== undefined) {
+            const trimmed = patch.name.trim();
+            if (trimmed) ws.name = trimmed;
+          }
+          if (patch.description !== undefined) ws.description = patch.description;
+          ws.updatedAt = now();
+        });
+      },
+
+      deleteWorkspace: (id) => {
+        if (get().workspaces.length <= 1) return false;
+        set((draft) => {
+          const index = draft.workspaces.findIndex((item) => item.id === id);
+          if (index === -1) return;
+          const [removed] = draft.workspaces.splice(index, 1);
+          for (const reqId of Object.keys(removed.requests)) delete draft.responses[reqId];
+          if (draft.activeWorkspaceId === id) {
+            draft.activeWorkspaceId = draft.workspaces[Math.min(index, draft.workspaces.length - 1)].id;
+            draft.selectedNodeId = null;
+          }
+        });
+        return true;
+      },
+
+      duplicateWorkspace: (id) => {
+        const source = get().workspaces.find((item) => item.id === id);
+        if (!source) return null;
+        const { tree, requests } = cloneRootNodes(source.tree, source.requests);
+        const environments: Environment[] = source.environments.map((env) => ({
+          id: newId('env'),
+          name: env.name,
+          variables: env.variables.map((variable) => ({ ...variable, id: newId('var') })),
+        }));
+        const activeIndex = source.environments.findIndex((env) => env.id === source.activeEnvironmentId);
+        const ts = now();
+        const copy: Workspace = {
+          id: newId('ws'),
+          name: `${source.name} 副本`,
+          description: source.description,
+          tree,
+          requests,
+          environments,
+          activeEnvironmentId: activeIndex >= 0 ? environments[activeIndex]?.id ?? null : null,
+          openTabs: [],
+          activeTabId: null,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        set((draft) => {
+          draft.workspaces.push(copy);
+          draft.activeWorkspaceId = copy.id;
+          draft.selectedNodeId = null;
+        });
+        return copy.id;
+      },
+
+      setActiveWorkspace: (id) => {
+        if (!get().workspaces.some((item) => item.id === id)) return;
+        set((draft) => {
+          draft.activeWorkspaceId = id;
+          draft.selectedNodeId = null;
+        });
+      },
+
+      /* ---------------------------- Tree ---------------------------- */
+      addRequest: (parentFolderId, options = {}) => {
+        const request = createRequest({ name: options.name ?? '新建请求' });
+        const node: TreeNode = { id: newId('node'), kind: 'request', requestId: request.id };
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          ws.requests[request.id] = request;
+          ws.tree = insertNode(ws.tree, parentFolderId, node);
+          ws.updatedAt = now();
+          if (options.open !== false) {
+            openTab(ws, request.id);
+            draft.selectedNodeId = request.id;
+          }
+        });
+        return request.id;
+      },
+
+      addFolder: (parentFolderId, name = '新建文件夹') => {
+        const folder = createFolder(name);
+        const node: TreeNode = folder;
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          ws.tree = insertNode(ws.tree, parentFolderId, node);
+          ws.updatedAt = now();
+          draft.selectedNodeId = folder.id;
+        });
+        return folder.id;
+      },
+
+      toggleFolder: (folderId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          ws.tree = updateNode(ws.tree, folderId, (node) =>
+            node.kind === 'folder' ? { ...node, expanded: !(node.expanded ?? true) } : node,
+          );
+        });
+      },
+
+      renameFolder: (folderId, name) => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          ws.tree = updateNode(ws.tree, folderId, (node) =>
+            node.kind === 'folder' ? { ...node, name: trimmed } : node,
+          );
+          ws.updatedAt = now();
+        });
+      },
+
+      renameRequest: (requestId, name) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          const req = ws?.requests[requestId];
+          if (!req) return;
+          // Empty names are allowed transiently while typing; the editor falls back to a default on blur.
+          req.name = name;
+          req.updatedAt = now();
+        });
+      },
+
+      deleteNode: (nodeId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          const loc = findNodeLocation(ws.tree, nodeId);
+          if (!loc) return;
+          const closing = new Set(collectRequestIds(loc.node));
+          const previousTabs = [...ws.openTabs];
+          const previousActive = ws.activeTabId;
+          const previousIndex = previousActive ? previousTabs.indexOf(previousActive) : -1;
+          const selectedWasRemoved = draft.selectedNodeId === nodeId || (draft.selectedNodeId !== null && closing.has(draft.selectedNodeId));
+
+          ws.tree = removeNode(ws.tree, nodeId).tree;
+          for (const reqId of closing) {
+            delete ws.requests[reqId];
+            delete draft.responses[reqId];
+            sendTokens.set(reqId, (sendTokens.get(reqId) ?? 0) + 1);
+          }
+
+          const remaining = previousTabs.filter((id) => !closing.has(id));
+          if (previousActive && closing.has(previousActive)) {
+            const right = remaining.find((id) => previousTabs.indexOf(id) > previousIndex);
+            const left = [...remaining].reverse().find((id) => previousTabs.indexOf(id) < previousIndex);
+            ws.activeTabId = right ?? left ?? remaining[0] ?? null;
+          } else if (previousActive && !remaining.includes(previousActive)) {
+            ws.activeTabId = remaining[0] ?? null;
+          }
+          ws.openTabs = remaining;
+          ws.updatedAt = now();
+          if (selectedWasRemoved) draft.selectedNodeId = ws.activeTabId;
+        });
+      },
+
+      duplicateNode: (nodeId) => {
+        let createdNodeId: string | null = null;
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          const loc = findNodeLocation(ws.tree, nodeId);
+          if (!loc) return;
+          const cloned = cloneSubtree(loc.node, ws.requests, ' 副本');
+          if (!cloned) return;
+          ws.tree = insertNode(ws.tree, loc.parentId, cloned.node, loc.index + 1);
+          Object.assign(ws.requests, cloned.requests);
+          createdNodeId = cloned.node.id;
+          ws.updatedAt = now();
+          if (cloned.node.kind === 'request') {
+            openTab(ws, cloned.node.requestId);
+            draft.selectedNodeId = cloned.node.requestId;
+          } else {
+            draft.selectedNodeId = cloned.node.id;
+          }
+        });
+        return createdNodeId;
+      },
+
+      moveNode: (dragId, targetFolderId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          const before = ws.tree;
+          ws.tree = moveTreeNode(ws.tree, dragId, targetFolderId);
+          if (ws.tree !== before) ws.updatedAt = now();
+        });
+      },
+
+      /* --------------------------- Requests ------------------------- */
+      updateRequest: (requestId, patch) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          const req = ws?.requests[requestId];
+          if (!req) return;
+          Object.assign(req, patch, { id: req.id, createdAt: req.createdAt, updatedAt: now() });
+          if (ws) ws.updatedAt = now();
+        });
+      },
+
+      setRequestUrl: (requestId, rawInput) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          const req = ws?.requests[requestId];
+          if (!req) return;
+          const { base, params } = syncParamsFromUrlInput(rawInput, req.params);
+          req.url = base;
+          req.params = params;
+          req.updatedAt = now();
+        });
+      },
+
+      setRequestParams: (requestId, params) => {
+        set((draft) => {
+          const req = activeWorkspace(draft)?.requests[requestId];
+          if (!req) return;
+          req.params = params;
+          req.updatedAt = now();
+        });
+      },
+
+      setRequestBody: (requestId, body) => {
+        set((draft) => {
+          const req = activeWorkspace(draft)?.requests[requestId];
+          if (!req) return;
+          req.body = body;
+          req.updatedAt = now();
+        });
+      },
+
+      setBodyType: (requestId, type) => {
+        set((draft) => {
+          const req = activeWorkspace(draft)?.requests[requestId];
+          if (!req) return;
+          req.body.type = type;
+          const target = contentTypeForBodyType(type);
+          const index = req.headers.findIndex((header) => header.key.trim().toLowerCase() === 'content-type');
+          if (target) {
+            if (index === -1) {
+              req.headers.push(makeKeyValue({ key: 'Content-Type', value: target, enabled: true }));
+            } else {
+              const current = req.headers[index];
+              const normalized = current.value.trim().toLowerCase();
+              if (!current.enabled || normalized === '' || KNOWN_CONTENT_TYPES.has(normalized)) {
+                req.headers[index] = { ...current, value: target, enabled: true };
+              }
+            }
+          } else if (type === 'form-urlencoded' || type === 'form-data') {
+            if (index !== -1) {
+              const current = req.headers[index];
+              const normalized = current.value.trim().toLowerCase();
+              if (normalized === '' || KNOWN_CONTENT_TYPES.has(normalized) || normalized.startsWith('multipart/form-data')) {
+                req.headers.splice(index, 1);
+              }
+            }
+          }
+          req.updatedAt = now();
+        });
+      },
+
+      setRequestAuth: (requestId, auth) => {
+        set((draft) => {
+          const req = activeWorkspace(draft)?.requests[requestId];
+          if (!req) return;
+          req.auth = auth;
+          req.updatedAt = now();
+        });
+      },
+
+      setRequestDescription: (requestId, description) => {
+        set((draft) => {
+          const req = activeWorkspace(draft)?.requests[requestId];
+          if (!req) return;
+          req.description = description;
+          req.updatedAt = now();
+        });
+      },
+
+      /* ----------------------------- Tabs --------------------------- */
+      openRequest: (requestId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws || !ws.requests[requestId]) return;
+          openTab(ws, requestId);
+          draft.selectedNodeId = requestId;
+        });
+      },
+
+      closeTab: (requestId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          if (!ws.openTabs.includes(requestId)) return;
+          const next = nextActiveTab(ws.openTabs, ws.activeTabId, requestId);
+          ws.openTabs = ws.openTabs.filter((id) => id !== requestId);
+          ws.activeTabId = next;
+          if (draft.selectedNodeId === requestId) draft.selectedNodeId = next;
+        });
+      },
+
+      setActiveTab: (requestId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws || !ws.openTabs.includes(requestId)) return;
+          ws.activeTabId = requestId;
+          draft.selectedNodeId = requestId;
+        });
+      },
+
+      closeOtherTabs: (requestId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws || !ws.openTabs.includes(requestId)) return;
+          ws.openTabs = [requestId];
+          ws.activeTabId = requestId;
+          draft.selectedNodeId = requestId;
+        });
+      },
+
+      /* -------------------------- Environments ---------------------- */
+      addEnvironment: (name = '新环境') => {
+        const environment = createEnvironment(name);
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          ws.environments.push(environment);
+          ws.updatedAt = now();
+        });
+        return environment.id;
+      },
+
+      updateEnvironment: (envId, patch) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          const env = ws?.environments.find((item) => item.id === envId);
+          if (!env) return;
+          // Allow transient empty names while typing; the UI restores a fallback on blur.
+          if (patch.name !== undefined) env.name = patch.name;
+          if (ws) ws.updatedAt = now();
+        });
+      },
+
+      deleteEnvironment: (envId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          ws.environments = ws.environments.filter((env) => env.id !== envId);
+          if (ws.activeEnvironmentId === envId) ws.activeEnvironmentId = ws.environments[0]?.id ?? null;
+          ws.updatedAt = now();
+        });
+      },
+
+      duplicateEnvironment: (envId) => {
+        const ws = get().workspaces.find((item) => item.id === get().activeWorkspaceId);
+        const source = ws?.environments.find((env) => env.id === envId);
+        if (!source) return null;
+        const copy = createEnvironment(`${source.name} 副本`, source.variables.map((v) => ({ ...v, id: undefined })));
+        set((draft) => {
+          const current = activeWorkspace(draft);
+          if (!current) return;
+          const index = current.environments.findIndex((env) => env.id === envId);
+          current.environments.splice(index + 1, 0, copy);
+          current.updatedAt = now();
+        });
+        return copy.id;
+      },
+
+      setActiveEnvironment: (envId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          if (envId === null || ws.environments.some((env) => env.id === envId)) {
+            ws.activeEnvironmentId = envId;
+            ws.updatedAt = now();
+          }
+        });
+      },
+
+      setEnvVariables: (envId, variables) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          const env = ws?.environments.find((item) => item.id === envId);
+          if (!env) return;
+          env.variables = variables;
+          if (ws) ws.updatedAt = now();
+        });
+      },
+
+      /* ---------------------------- Import -------------------------- */
+      applyImport: (parsed) => {
+        let message = '';
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          const ts = now();
+          if (parsed.kind === 'workspace') {
+            const data: ImportedWorkspace = parsed.workspace;
+            let name = data.name.trim() || '导入的工作区';
+            if (draft.workspaces.some((item) => item.name === name)) name = `${name} 副本`;
+            const firstRequest = collectTreeRequestIds(data.tree).find((id) => data.requests[id]);
+            const imported: Workspace = {
+              id: newId('ws'),
+              name,
+              description: data.description,
+              tree: data.tree,
+              requests: data.requests,
+              environments: data.environments,
+              activeEnvironmentId: data.activeEnvironmentId,
+              openTabs: firstRequest ? [firstRequest] : [],
+              activeTabId: firstRequest ?? null,
+              createdAt: ts,
+              updatedAt: ts,
+            };
+            draft.workspaces.push(imported);
+            draft.activeWorkspaceId = imported.id;
+            draft.selectedNodeId = firstRequest ?? null;
+            message = `已导入工作区「${name}」（${countRequests(data.tree, data.requests)} 个请求）`;
+          } else if (parsed.kind === 'collection') {
+            const data: ImportedCollection = parsed.collection;
+            ws.tree = [...ws.tree, ...data.tree];
+            Object.assign(ws.requests, data.requests);
+            ws.updatedAt = ts;
+            const firstRequest = collectTreeRequestIds(data.tree).find((id) => data.requests[id]);
+            if (firstRequest) {
+              openTab(ws, firstRequest);
+              draft.selectedNodeId = firstRequest;
+            }
+            message = `已将集合「${data.name}」导入当前工作区（${countRequests(data.tree, data.requests)} 个请求）`;
+          } else if (parsed.kind === 'request') {
+            const request = parsed.request;
+            ws.requests[request.id] = request;
+            ws.tree = [...ws.tree, { id: newId('node'), kind: 'request', requestId: request.id }];
+            ws.updatedAt = ts;
+            openTab(ws, request.id);
+            draft.selectedNodeId = request.id;
+            message = `已导入请求「${request.name}」`;
+          } else {
+            ws.environments.push(parsed.environment);
+            if (!ws.activeEnvironmentId) ws.activeEnvironmentId = parsed.environment.id;
+            ws.updatedAt = ts;
+            message = `已导入环境「${parsed.environment.name}」`;
+          }
+        });
+        return message;
+      },
+
+      /* --------------------------- Responses ------------------------ */
+      sendRequest: async (requestId) => {
+        const state = get();
+        const ws = state.workspaces.find((item) => item.id === state.activeWorkspaceId) ??
+          state.workspaces.find((item) => item.requests[requestId]);
+        const request = ws?.requests[requestId];
+        if (!ws || !request) return;
+
+        const token = (sendTokens.get(requestId) ?? 0) + 1;
+        sendTokens.set(requestId, token);
+
+        const prepared = prepareRequest(request, ws, { resolveVariables: true });
+        if (prepared.unresolved.length > 0) {
+          state.toast(`未定义变量：${prepared.unresolved.map((name) => `{{${name}}}`).join('、')}（将按原样发送）`, 'warning');
+        }
+        if (prepared.sendError) {
+          set((draft) => {
+            draft.responses[requestId] = { loading: false, startedAt: null, data: null, error: prepared.sendError ?? null };
+          });
+          return;
+        }
+
+        const startedAt = Date.now();
+        set((draft) => {
+          draft.responses[requestId] = { loading: true, startedAt, data: null, error: null };
+        });
+
+        try {
+          const result = await sendWireRequest(prepared.request);
+          if (sendTokens.get(requestId) !== token) return;
+          const stillExists = get().workspaces.some((item) => Boolean(item.requests[requestId]));
+          if (!stillExists) return;
+          set((draft) => {
+            draft.responses[requestId] = result.ok
+              ? { loading: false, startedAt, data: result, error: null }
+              : { loading: false, startedAt, data: null, error: result.error };
+          });
+        } catch (error) {
+          if (sendTokens.get(requestId) !== token) return;
+          const message = error instanceof Error ? error.message : String(error);
+          set((draft) => {
+            if (!draft.responses[requestId]) return;
+            draft.responses[requestId] = { loading: false, startedAt, data: null, error: message };
+          });
+        }
+      },
+
+      clearResponse: (requestId) => {
+        sendTokens.set(requestId, (sendTokens.get(requestId) ?? 0) + 1);
+        set((draft) => {
+          delete draft.responses[requestId];
+        });
+      },
+
+      /* ------------------------------ UI ---------------------------- */
+      openDialog: (dialog) => {
+        set((draft) => {
+          draft.dialog = dialog;
+        });
+      },
+
+      closeDialog: () => {
+        set((draft) => {
+          draft.dialog = null;
+        });
+      },
+
+      setSelectedNodeId: (id) => {
+        set((draft) => {
+          draft.selectedNodeId = id;
+        });
+      },
+
+      toast: (message, kind = 'info') => {
+        const id = newId('toast');
+        set((draft) => {
+          draft.toasts.push({ id, kind, message });
+          if (draft.toasts.length > 4) draft.toasts.splice(0, draft.toasts.length - 4);
+        });
+        globalThis.setTimeout(() => {
+          get().removeToast(id);
+        }, 4200);
+      },
+
+      removeToast: (id) => {
+        set((draft) => {
+          draft.toasts = draft.toasts.filter((toast) => toast.id !== id);
+        });
+      },
+    })),
+    {
+      name: 'egret-api-studio-v1',
+      version: 1,
+      storage: createJSONStorage(() => appStorage),
+      partialize: (state) => ({ workspaces: state.workspaces, activeWorkspaceId: state.activeWorkspaceId }),
+      onRehydrateStorage: () => (state, error) => {
+        if (error) {
+          console.error('[Egret] Failed to restore workspace data', error);
+          // Even if stored data is corrupt, release the boot screen with the initial workspace.
+          useAppStore.setState({ hydrated: true });
+          return;
+        }
+        state?.setHydrated();
+      },
+    },
+  ),
+);
+
