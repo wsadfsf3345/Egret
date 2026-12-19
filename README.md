@@ -1,6 +1,6 @@
 # Egret API Studio
 
-当前版本：`v0.0.4-auth-hint.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
+当前版本：`v0.0.4-response-scroll.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
 
 硬核 IDE 风格的浏览器 API 调试扩展（Chrome / Edge，Manifest V3）。  
 在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与等效 cURL 命令。
@@ -28,7 +28,7 @@
   - 内置动态变量：`{{$timestamp}}`、`{{$isoTimestamp}}`、`{{$uuid}}`、`{{$randomInt}}`、`{{$randomBoolean}}`
   - 未定义的变量会以 toast 警告并按原样发送
 - **响应查看器**：
-  - 状态码、耗时、大小、MIME 摘要；状态码仅以语义色文字展示（无背景无边框）；「响应体 / 响应头 / 生成代码」页签栏与下方内容工具栏分层
+  - 状态码、耗时、大小、MIME 摘要；状态码仅以语义色文字展示（无背景无边框）；「响应体 / 响应头 / 生成代码」页签栏与下方内容工具栏分层；长响应代码在面板内纵向 / 横向滚动查看
   - 响应体工具栏提供自动换行、JSON 美化/原始切换、HTML 预览/源码切换、复制与下载；JSON 无效时自动降级为纯文本
   - HTML 沙箱 iframe 预览（`sandbox=""`，禁用脚本）与源码切换
   - 图片内联预览（棋盘格背景）；二进制响应十六进制转储

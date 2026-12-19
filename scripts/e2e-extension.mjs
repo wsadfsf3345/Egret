@@ -51,6 +51,13 @@ const server = http.createServer(async (req, res) => {
   } else if (url.pathname === '/text') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('hello plain text');
+  } else if (url.pathname === '/long') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    const lines = Array.from(
+      { length: 180 },
+      (_, i) => `line-${String(i + 1).padStart(3, '0')} ${'x'.repeat(240)}`,
+    );
+    res.end(lines.join('\n'));
   } else if (url.pathname === '/html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><html><body><h1 id="mock">Mock HTML</h1><script>window.parent.postMessage("pwn", "*")</script></body></html>');
@@ -170,7 +177,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.4-auth-hint.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.4-response-scroll.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -556,6 +563,60 @@ try {
   await page.getByRole('button', { name: /^发送/ }).click();
   await page.waitForTimeout(800);
   check((await page.locator('.response-content').innerText()).includes('hello plain text'), '纯文本响应显示正常');
+
+  /* ---------------- Long response code scrolling ------------------ */
+  await urlInput.fill(`${base}/long`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector('.response-content')?.textContent?.includes('line-001'),
+    null,
+    { timeout: 10000 },
+  );
+  await page.waitForTimeout(300);
+  const longScroller = page.locator('.response-content .cm-scroller');
+  const longMetrics = await longScroller.evaluate((el) => ({
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+    overflowY: getComputedStyle(el).overflowY,
+    hostHeight: el.closest('.code-editor-host')?.clientHeight ?? 0,
+    themeHeight: el.closest('.cm-theme')?.clientHeight ?? 0,
+  }));
+  check(
+    longMetrics.scrollHeight > longMetrics.clientHeight + 100 &&
+      longMetrics.hostHeight > 0 &&
+      Math.abs(longMetrics.themeHeight - longMetrics.hostHeight) <= 1 &&
+      longMetrics.overflowY === 'auto',
+    `长响应体高度受限于面板并可纵向滚动（client ${longMetrics.clientHeight} / scroll ${longMetrics.scrollHeight}）`,
+  );
+  const scrollerBox = await longScroller.boundingBox();
+  if (scrollerBox) {
+    await page.mouse.move(scrollerBox.x + scrollerBox.width / 2, scrollerBox.y + scrollerBox.height / 2);
+    await page.mouse.wheel(0, 900);
+    await page.waitForTimeout(250);
+  }
+  const scrollAfterWheel = await longScroller.evaluate((el) => el.scrollTop);
+  check(scrollAfterWheel > 0, `长响应体可通过滚轮纵向滑动查看代码（scrollTop ${scrollAfterWheel}）`);
+
+  await page.locator('.response-toolbar .word-wrap-toggle').click();
+  await page.waitForTimeout(200);
+  const horizontalMetrics = await longScroller.evaluate((el) => ({
+    clientWidth: el.clientWidth,
+    scrollWidth: el.scrollWidth,
+  }));
+  check(
+    horizontalMetrics.scrollWidth > horizontalMetrics.clientWidth + 100,
+    `关闭自动换行后长行产生横向滚动范围（client ${horizontalMetrics.clientWidth} / scroll ${horizontalMetrics.scrollWidth}）`,
+  );
+  if (scrollerBox) {
+    await page.mouse.move(scrollerBox.x + scrollerBox.width / 2, scrollerBox.y + scrollerBox.height / 2);
+    await page.mouse.wheel(700, 0);
+    await page.waitForTimeout(250);
+  }
+  const scrollLeftAfterWheel = await longScroller.evaluate((el) => el.scrollLeft);
+  check(scrollLeftAfterWheel > 0, `长响应体可通过横向滚动查看超出范围的代码（scrollLeft ${scrollLeftAfterWheel}）`);
+  await page.locator('.response-toolbar .word-wrap-toggle').click();
+  await page.waitForTimeout(200);
 
   await urlInput.fill(`${base}/html`);
   await urlInput.press('Tab');
