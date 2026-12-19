@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Check, ChevronDown, Info, Loader2, Send, Terminal } from 'lucide-react';
 import { HTTP_METHODS, type ApiRequest, type HttpMethod, type KeyValueItem } from '../types';
@@ -37,6 +37,31 @@ const BODY_BADGE: Record<ApiRequest['body']['type'], string> = {
   'form-data': 'MULTIPART',
   binary: 'BIN',
 };
+
+const PARAMS_HINT_KEY = 'request-editor.params';
+const HEADERS_HINT_KEY = 'request-editor.headers';
+
+function DismissibleHint({ hintKey, children }: { hintKey: string; children: ReactNode }) {
+  const dismissed = useAppStore(
+    (state) => state.dismissedHints.includes(hintKey) || state.sessionDismissedHints.includes(hintKey),
+  );
+  const dismissHint = useAppStore((state) => state.dismissHint);
+  if (dismissed) return null;
+  return (
+    <div className="tab-hint tab-hint-dismissible">
+      <Info size={12} />
+      <span className="tab-hint-text">{children}</span>
+      <span className="tab-hint-actions">
+        <button type="button" className="tab-hint-action" onClick={() => dismissHint(hintKey)}>
+          关闭
+        </button>
+        <button type="button" className="tab-hint-action" onClick={() => dismissHint(hintKey, true)}>
+          关闭且不再提示
+        </button>
+      </span>
+    </div>
+  );
+}
 
 export function RequestEditor({ requestId }: { requestId: string }) {
   const workspace = useActiveWorkspace();
@@ -209,9 +234,9 @@ export function RequestEditor({ requestId }: { requestId: string }) {
       <div className="request-tab-content">
         {activeTab === 'params' && (
           <div className="tab-pane scroll-pane">
-            <div className="tab-hint">
-              <Info size={12} /> 查询参数与 URL 中的 <code>?query</code> 实时同步；取消勾选可临时禁用某一行而不丢失内容。
-            </div>
+            <DismissibleHint hintKey={PARAMS_HINT_KEY}>
+              查询参数与 URL 中的 <code>?query</code> 实时同步；取消勾选可临时禁用某一行而不丢失内容。
+            </DismissibleHint>
             <KeyValueEditor
               items={request.params}
               onChange={handleParamsChange}
@@ -227,9 +252,9 @@ export function RequestEditor({ requestId }: { requestId: string }) {
 
         {activeTab === 'headers' && (
           <div className="tab-pane scroll-pane">
-            <div className="tab-hint">
-              <Info size={12} /> 同名情况下显式请求头优先于认证助手。浏览器禁止脚本设置 <code>Cookie</code>、<code>Host</code>、<code>Content-Length</code> 等受限请求头。
-            </div>
+            <DismissibleHint hintKey={HEADERS_HINT_KEY}>
+              同名情况下显式请求头优先于认证助手。浏览器禁止脚本设置 <code>Cookie</code>、<code>Host</code>、<code>Content-Length</code> 等受限请求头。
+            </DismissibleHint>
             <KeyValueEditor
               items={request.headers}
               onChange={(headers) => updateRequest(requestId, { headers })}

@@ -109,6 +109,19 @@ try {
   check((await page.title()) === 'Egret API Studio', '扩展页面正常加载（index.html）');
   check(await page.locator('.panel-explorer').isVisible(), '资源管理器可见');
   check((await page.locator('.tree-request-row').count()) === 5, '示例工作区包含 5 个请求');
+  const methodBadgeStyles = await page.locator('.tree-request-row .method-badge').evaluateAll((els) =>
+    els.map((el) => {
+      const style = getComputedStyle(el);
+      return { text: (el.textContent || '').trim(), background: style.backgroundColor, color: style.color };
+    }),
+  );
+  check(
+    methodBadgeStyles.length === 5 &&
+      methodBadgeStyles.every((item) => item.background === 'rgba(0, 0, 0, 0)') &&
+      methodBadgeStyles.some((item) => item.text === 'GET' && item.color === 'rgb(78, 201, 176)') &&
+      methodBadgeStyles.some((item) => item.text === 'POST' && item.color === 'rgb(226, 185, 111)'),
+    '请求列表方法标识仅保留彩色文字，已去除灰色背景',
+  );
   const defaultBrandStyle = await page.locator('.statusbar-brand').evaluate((el) => {
     const style = getComputedStyle(el);
     return { background: style.backgroundColor, color: style.color, attr: el.getAttribute('data-workspace-color') };
@@ -132,7 +145,13 @@ try {
     '左上角仅保留 LOGO，已移除文字',
   );
   const menubarLabels = (await page.locator('.app-menubar .menubar-btn').allInnerTexts()).map((text) => text.trim());
-  check(menubarLabels.join(',') === '应用,编辑,帮助', `标题栏菜单为 应用 / 编辑 / 帮助（${menubarLabels.join(',')}）`);
+  check(
+    menubarLabels.join(',') === '应用,编辑,视图,搜索,工具,扩展,工作区,高级,帮助',
+    `标题栏菜单在编辑与帮助之间新增视图 / 搜索 / 工具 / 扩展 / 工作区 / 高级（${menubarLabels.join(',')}）`,
+  );
+  await page.locator('.app-menubar .menubar-btn', { hasText: '视图' }).click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.dropdown').count()) === 0, '新增标题栏按钮暂不展开功能菜单');
 
   // Help → About side panel with gray folder graphic.
   await page.locator('.app-menubar .menubar-btn', { hasText: '帮助' }).click();
@@ -151,7 +170,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.3') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.4') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -192,6 +211,31 @@ try {
   const paramKeys = await page.locator('.kv-row .kv-input-key').evaluateAll((els) => els.map((el) => el.value));
   check(paramKeys.join(',') === 'foo,x', `URL 输入 ?foo=bar&x=1 同步到参数表（实际: ${paramKeys.join(',')}）`);
 
+  // Params / Headers hints: close for session and close permanently.
+  const paramsHint = page.locator('.request-tab-content .tab-hint');
+  const paramsHintActions = (await paramsHint.locator('.tab-hint-action').allInnerTexts()).map((text) => text.trim());
+  check(
+    paramsHintActions.join(',') === '关闭,关闭且不再提示',
+    `参数提示提供“关闭”与“关闭且不再提示”按钮（${paramsHintActions.join(',')}）`,
+  );
+  await paramsHint.locator('.tab-hint-action').first().click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '参数提示点击“关闭”后隐藏');
+  await page.getByRole('tab', { name: /请求头/ }).click();
+  await page.waitForTimeout(150);
+  const headersHint = page.locator('.request-tab-content .tab-hint');
+  const headersHintActions = (await headersHint.locator('.tab-hint-action').allInnerTexts()).map((text) => text.trim());
+  check(
+    headersHintActions.join(',') === '关闭,关闭且不再提示',
+    `请求头提示提供“关闭”与“关闭且不再提示”按钮（${headersHintActions.join(',')}）`,
+  );
+  await headersHint.locator('.tab-hint-action').nth(1).click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '请求头提示点击“关闭且不再提示”后隐藏');
+  await page.getByRole('tab', { name: /参数/ }).click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '“关闭”的提示在当前会话内保持隐藏');
+
   // Change base URL for this request to our mock server.
   await urlInput.fill(`${base}/echo?foo=bar&x=1`);
   await urlInput.press('Tab');
@@ -203,6 +247,22 @@ try {
   await page.waitForTimeout(500);
   const summary = (await page.locator('.response-header').innerText()).replace(/\n/g, ' | ');
   check(/200 OK/.test(summary), `扩展后台 fetch 成功返回 200（${summary}）`);
+  const statusPillStyle = await page.locator('.status-pill').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      color: style.color,
+      background: style.backgroundColor,
+      borderStyle: style.borderTopStyle,
+      borderWidth: style.borderTopWidth,
+    };
+  });
+  check(
+    statusPillStyle.color === 'rgb(123, 212, 125)' &&
+      statusPillStyle.background === 'rgba(0, 0, 0, 0)' &&
+      statusPillStyle.borderStyle === 'none' &&
+      statusPillStyle.borderWidth === '0px',
+    `200 OK 状态仅保留绿色文字，无背景无边框（${statusPillStyle.color} / ${statusPillStyle.background} / ${statusPillStyle.borderStyle}）`,
+  );
   const responseBody = await page.locator('.response-content').innerText();
   check(responseBody.includes('"echo": "ok"') && responseBody.includes('foo=bar'), '响应体显示 mock /echo 返回内容（含查询参数）');
   check(echoRequests.length === 1 && echoRequests[0].url === '/echo?foo=bar&x=1', 'mock 服务器收到带查询参数的 GET 请求');
@@ -550,6 +610,16 @@ try {
     (await page.locator('.statusbar-toggle').getAttribute('data-word-wrap')) === 'on',
     '刷新后可通过状态栏重新开启自动换行',
   );
+  const reloadedParamsHint = page.locator('.request-tab-content .tab-hint');
+  check(
+    (await reloadedParamsHint.count()) === 1 && (await reloadedParamsHint.locator('.tab-hint-action').count()) === 2,
+    '刷新后仅点击“关闭”的提示恢复显示',
+  );
+  await page.getByRole('tab', { name: /请求头/ }).click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '刷新后“关闭且不再提示”的提示保持隐藏');
+  await page.getByRole('tab', { name: /参数/ }).click();
+  await page.waitForTimeout(150);
 
   /* ---------------- Export / import legacy ----------------------- */
   // Trigger workspace export download via UI and verify valid JSON file.

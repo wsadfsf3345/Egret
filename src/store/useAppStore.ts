@@ -71,6 +71,10 @@ export interface AppState {
   selectedNodeId: string | null;
   /** Automatically wrap long lines in code/data editors and large response text. */
   wordWrap: boolean;
+  /** UI hints dismissed for the current session only. */
+  sessionDismissedHints: string[];
+  /** UI hints permanently dismissed across sessions. */
+  dismissedHints: string[];
 
   setHydrated: () => void;
 
@@ -129,6 +133,7 @@ export interface AppState {
   setSelectedNodeId: (id: string | null) => void;
   setWordWrap: (enabled: boolean) => void;
   toggleWordWrap: () => void;
+  dismissHint: (hintKey: string, permanent?: boolean) => void;
   toast: (message: string, kind?: Toast['kind']) => void;
   removeToast: (id: string) => void;
 }
@@ -147,6 +152,8 @@ export const useAppStore = create<AppState>()(
       sidePanel: null,
       selectedNodeId: initial.workspaces[0]?.openTabs[0] ?? null,
       wordWrap: true,
+      sessionDismissedHints: [],
+      dismissedHints: [],
 
       setHydrated: () =>
         set((draft) => {
@@ -720,6 +727,13 @@ export const useAppStore = create<AppState>()(
         });
       },
 
+      dismissHint: (hintKey, permanent = false) => {
+        set((draft) => {
+          const dismissed = permanent ? draft.dismissedHints : draft.sessionDismissedHints;
+          if (!dismissed.includes(hintKey)) dismissed.push(hintKey);
+        });
+      },
+
       toast: (message, kind = 'info') => {
         const id = newId('toast');
         set((draft) => {
@@ -745,14 +759,18 @@ export const useAppStore = create<AppState>()(
         workspaces: state.workspaces,
         activeWorkspaceId: state.activeWorkspaceId,
         wordWrap: state.wordWrap,
+        dismissedHints: state.dismissedHints,
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as
-          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap'>>
+          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap' | 'dismissedHints'>>
           | undefined;
         const wordWrap = typeof persisted?.wordWrap === 'boolean' ? persisted.wordWrap : currentState.wordWrap;
+        const dismissedHints = Array.isArray(persisted?.dismissedHints)
+          ? persisted.dismissedHints.filter((key): key is string => typeof key === 'string')
+          : currentState.dismissedHints;
         if (!Array.isArray(persisted?.workspaces) || persisted.workspaces.length === 0) {
-          return { ...currentState, wordWrap };
+          return { ...currentState, wordWrap, dismissedHints };
         }
         // Backfill theme colors for data persisted before workspace colors existed and for malformed imports.
         const workspaces = persisted.workspaces.map((ws) => ({
@@ -763,7 +781,7 @@ export const useAppStore = create<AppState>()(
           typeof persisted.activeWorkspaceId === 'string' && workspaces.some((ws) => ws.id === persisted.activeWorkspaceId)
             ? persisted.activeWorkspaceId
             : workspaces[0].id;
-        return { ...currentState, workspaces, activeWorkspaceId, wordWrap };
+        return { ...currentState, workspaces, activeWorkspaceId, wordWrap, dismissedHints };
       },
       onRehydrateStorage: () => (state, error) => {
         if (error) {

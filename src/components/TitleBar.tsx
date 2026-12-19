@@ -48,6 +48,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 
 type MenuName = 'app' | 'edit' | 'help' | 'workspace' | 'environment' | 'export' | null;
 
+const PLACEHOLDER_MENUS = ['视图', '搜索', '工具', '扩展', '工作区', '高级'] as const;
+
 interface WorkspaceFormState {
   mode: 'create' | 'rename';
   name: string;
@@ -295,6 +297,17 @@ export function TitleBar() {
             </>
           )}
         </div>
+
+        {PLACEHOLDER_MENUS.map((label) => (
+          <button
+            key={label}
+            type="button"
+            className="menubar-btn menubar-btn-placeholder"
+            onClick={() => setMenu(null)}
+          >
+            {label}
+          </button>
+        ))}
 
         <div className="menu-anchor">
           <button
