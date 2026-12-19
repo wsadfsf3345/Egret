@@ -193,49 +193,52 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
             </button>
           );
         })}
-        <div className="toolbar-spacer" />
-        {(tab === 'body' || tab === 'code') && (
+      </div>
+
+      {tab === 'body' && (
+        <div className="response-toolbar">
           <button
             type="button"
-            className={clsx('btn btn-sm btn-ghost word-wrap-toggle', wordWrap && 'active')}
+            className={clsx('btn btn-sm word-wrap-toggle', wordWrap && 'active')}
             onClick={toggleWordWrap}
             title={`自动换行：${wordWrap ? '开' : '关'}（Alt+Z 切换）`}
             aria-pressed={wordWrap}
           >
             <WrapText size={12} /> 自动换行
           </button>
-        )}
-        {tab === 'body' && data && data.bodyKind === 'json' && bodyText.length <= HUGE_TEXT_LIMIT && (
-          <div className="segmented" title="切换 JSON 显示方式">
-            <button type="button" className={clsx(bodyView === 'pretty' && 'active')} onClick={() => setBodyView('pretty')}>
-              美化
-            </button>
-            <button type="button" className={clsx(bodyView === 'raw' && 'active')} onClick={() => setBodyView('raw')}>
-              原始
-            </button>
-          </div>
-        )}
-        {tab === 'body' && data && data.bodyKind === 'text' && /html/i.test(data.mimeType) && bodyText.length > 0 && bodyText.length <= LARGE_TEXT_LIMIT && (
-          <div className="segmented">
-            <button type="button" className={clsx(htmlPreview && 'active')} onClick={() => setHtmlPreview(true)}>
-              <Eye size={11} /> 预览
-            </button>
-            <button type="button" className={clsx(!htmlPreview && 'active')} onClick={() => setHtmlPreview(false)}>
-              <FileCode2 size={11} /> 源码
-            </button>
-          </div>
-        )}
-        {tab === 'body' && data && data.text !== undefined && data.text !== '' && (
-          <div className="response-actions">
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void copy(data.text ?? '', '已复制响应体')} title="复制响应体">
-              <Copy size={12} /> 复制
-            </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={handleDownload} title="下载响应体">
-              <Download size={12} /> 下载
-            </button>
-          </div>
-        )}
-      </div>
+          {data && data.bodyKind === 'json' && bodyText.length <= HUGE_TEXT_LIMIT && (
+            <div className="segmented" title="切换 JSON 显示方式">
+              <button type="button" className={clsx(bodyView === 'pretty' && 'active')} onClick={() => setBodyView('pretty')}>
+                美化
+              </button>
+              <button type="button" className={clsx(bodyView === 'raw' && 'active')} onClick={() => setBodyView('raw')}>
+                原始
+              </button>
+            </div>
+          )}
+          {data && data.bodyKind === 'text' && /html/i.test(data.mimeType) && bodyText.length > 0 && bodyText.length <= LARGE_TEXT_LIMIT && (
+            <div className="segmented">
+              <button type="button" className={clsx(htmlPreview && 'active')} onClick={() => setHtmlPreview(true)}>
+                <Eye size={11} /> 预览
+              </button>
+              <button type="button" className={clsx(!htmlPreview && 'active')} onClick={() => setHtmlPreview(false)}>
+                <FileCode2 size={11} /> 源码
+              </button>
+            </div>
+          )}
+          <div className="toolbar-spacer" />
+          {data && data.text !== undefined && data.text !== '' && (
+            <div className="response-actions">
+              <button type="button" className="btn btn-sm" onClick={() => void copy(data.text ?? '', '已复制响应体')} title="复制响应体">
+                <Copy size={12} /> 复制
+              </button>
+              <button type="button" className="btn btn-sm" onClick={handleDownload} title="下载响应体">
+                <Download size={12} /> 下载
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="response-content">
         {tab === 'body' && (
@@ -302,6 +305,15 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
                 解析环境变量
               </label>
               <div className="toolbar-spacer" />
+              <button
+                type="button"
+                className={clsx('btn btn-sm word-wrap-toggle', wordWrap && 'active')}
+                onClick={toggleWordWrap}
+                title={`自动换行：${wordWrap ? '开' : '关'}（Alt+Z 切换）`}
+                aria-pressed={wordWrap}
+              >
+                <WrapText size={12} /> 自动换行
+              </button>
               <button type="button" className="btn btn-sm" onClick={() => void copy(generatedCode, `已复制 ${generator.language} 代码`)} disabled={!request}>
                 <Copy size={12} /> 复制代码
               </button>

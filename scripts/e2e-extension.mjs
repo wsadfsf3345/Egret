@@ -151,7 +151,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.2-word-wrap.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.3') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -239,7 +239,25 @@ try {
       wrapOn.whiteSpace === 'break-spaces',
     `默认开启自动换行且响应 CodeMirror 启用行换行（${wrapOn.whiteSpace}）`,
   );
-  await page.locator('.response-tabs .word-wrap-toggle').click();
+  const responseTabsInfo = await page.locator('.response-tabs').evaluate((el) => ({
+    tabs: Array.from(el.querySelectorAll('.request-tab')).map((tab) => tab.textContent?.trim() || ''),
+    otherButtons: el.querySelectorAll('button:not(.request-tab)').length,
+    extraControls: el.querySelectorAll('.word-wrap-toggle, .segmented, .response-actions').length,
+  }));
+  const responseTabsBox = await page.locator('.response-tabs').boundingBox();
+  const responseToolbarBox = await page.locator('.response-toolbar').boundingBox();
+  const responseToolbarControls = await page.locator('.response-toolbar .word-wrap-toggle, .response-toolbar .segmented').count();
+  check(
+    responseTabsInfo.tabs.length === 3 &&
+      responseTabsInfo.tabs.every((text) => ['响应体', '响应头', '生成代码'].some((label) => text.includes(label))) &&
+      responseTabsInfo.otherButtons === 0 &&
+      responseTabsInfo.extraControls === 0 &&
+      responseToolbarControls >= 2 &&
+      Boolean(responseTabsBox && responseToolbarBox) &&
+      responseToolbarBox.y >= responseTabsBox.y + responseTabsBox.height - 1,
+    '响应页签栏只保留“响应体 / 响应头 / 生成代码”，自动换行与美化等操作位于独立的第二行工具栏',
+  );
+  await page.locator('.response-toolbar .word-wrap-toggle').click();
   await page.waitForTimeout(200);
   const wrapOff = await responseWrapState();
   check(
@@ -473,7 +491,7 @@ try {
   await page.getByRole('button', { name: /^发送/ }).click();
   await page.waitForTimeout(800);
   // HTML response should show preview toggle with sandboxed iframe.
-  const htmlPreviewBtn = page.locator('.response-tabs .segmented button', { hasText: /预览/ });
+  const htmlPreviewBtn = page.locator('.response-toolbar .segmented button', { hasText: /预览/ });
   if ((await htmlPreviewBtn.count()) > 0) {
     await htmlPreviewBtn.click();
     await page.waitForTimeout(300);
@@ -745,6 +763,74 @@ try {
   await page.waitForTimeout(250);
   const afterRedo = await page.locator('.body-raw-wrap .cm-content').innerText();
   check(afterRedo.includes('XEDITMARK'), '编辑 → 恢复作用于 CodeMirror 文本编辑器');
+
+  /* ---------------- Tab overflow >> popover ---------------------- */
+  const addTabButton = page.locator('.editor-tab-add');
+  for (let i = 0; i < 8; i += 1) {
+    await addTabButton.click();
+    await page.waitForTimeout(100);
+  }
+  await page.waitForSelector('.editor-tab-overflow', { timeout: 4000 });
+  const overflowButton = page.locator('.editor-tab-overflow');
+  const overflowCount = Number(await overflowButton.getAttribute('data-overflow-count'));
+  const totalTabs = await page.locator('.request-tabs-scroll .editor-tab').count();
+  check(
+    overflowCount > 0 && overflowCount < totalTabs,
+    `标签页超出可用宽度时显示 >> 溢出按钮（隐藏 ${overflowCount}/${totalTabs} 个）`,
+  );
+  await overflowButton.click();
+  await page.waitForSelector('.tabs-overflow-popover');
+  const overflowHeader = await page.locator('.tabs-overflow-header').innerText();
+  const overflowItems = page.locator('.tabs-overflow-popover .tabs-overflow-item');
+  const listedCount = await overflowItems.count();
+  check(
+    listedCount === overflowCount && overflowHeader.includes('未显示的标签页'),
+    `点击 >> 打开弹窗列表展示 ${listedCount} 个无法完整显示的标签页`,
+  );
+  const clippedTitles = await page.evaluate(() => {
+    const scroller = document.querySelector('.request-tabs-scroll');
+    if (!scroller) return [];
+    const scrollerRect = scroller.getBoundingClientRect();
+    return Array.from(scroller.querySelectorAll('.editor-tab'))
+      .filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width <= 0 || rect.left < scrollerRect.left - 1 || rect.right > scrollerRect.right + 1;
+      })
+      .map((el) => el.getAttribute('title'));
+  });
+  const listedTitles = await overflowItems.evaluateAll((els) => els.map((el) => el.getAttribute('title')));
+  check(
+    listedTitles.length === clippedTitles.length && listedTitles.every((title) => clippedTitles.includes(title)),
+    `溢出弹窗列表仅包含当前无法完整显示的标签页（${listedTitles.length}）`,
+  );
+  await page.screenshot({ path: join(shotsDir, '11-tabs-overflow.png') });
+  const targetTitle = listedTitles[listedTitles.length - 1];
+  await overflowItems.last().click();
+  await page.waitForTimeout(350);
+  const activeTitle = await page.locator('.editor-tab.active').getAttribute('title');
+  const activeFullyVisible = await page.evaluate((title) => {
+    const scroller = document.querySelector('.request-tabs-scroll');
+    if (!scroller) return false;
+    const tab = Array.from(scroller.querySelectorAll('.editor-tab')).find((el) => el.getAttribute('title') === title);
+    if (!tab) return false;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const rect = tab.getBoundingClientRect();
+    return rect.left >= scrollerRect.left - 1 && rect.right <= scrollerRect.right + 1;
+  }, targetTitle);
+  check(
+    activeTitle === targetTitle && activeFullyVisible && (await page.locator('.tabs-overflow-popover').count()) === 0,
+    `可从溢出弹窗切换到隐藏标签页并自动滚动到可视区域（${targetTitle}）`,
+  );
+  await overflowButton.click();
+  await page.waitForSelector('.tabs-overflow-popover');
+  const tabsBeforeClose = await page.locator('.request-tabs-scroll .editor-tab').count();
+  await page.locator('.tabs-overflow-row .tabs-overflow-close').first().click();
+  await page.waitForTimeout(350);
+  const tabsAfterClose = await page.locator('.request-tabs-scroll .editor-tab').count();
+  check(tabsAfterClose === tabsBeforeClose - 1, '可从溢出弹窗关闭隐藏标签页');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.tabs-overflow-popover').count()) === 0, '按 Esc 关闭标签页溢出弹窗');
 
   await page.screenshot({ path: join(shotsDir, '09-final.png') });
 
