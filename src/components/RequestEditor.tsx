@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { Check, ChevronDown, Info, Loader2, Send, Terminal } from 'lucide-react';
 import { HTTP_METHODS, type ApiRequest, type HttpMethod, type KeyValueItem } from '../types';
@@ -10,6 +10,7 @@ import { useActiveWorkspace, useResponse } from '../store/selectors';
 import { AuthTab } from './AuthTab';
 import { BodyTab } from './BodyTab';
 import { CodeEditor } from './CodeEditor';
+import { DismissibleHint } from './DismissibleHint';
 import { KeyValueEditor } from './KeyValueEditor';
 
 type RequestTab = 'params' | 'headers' | 'body' | 'auth' | 'docs';
@@ -40,28 +41,6 @@ const BODY_BADGE: Record<ApiRequest['body']['type'], string> = {
 
 const PARAMS_HINT_KEY = 'request-editor.params';
 const HEADERS_HINT_KEY = 'request-editor.headers';
-
-function DismissibleHint({ hintKey, children }: { hintKey: string; children: ReactNode }) {
-  const dismissed = useAppStore(
-    (state) => state.dismissedHints.includes(hintKey) || state.sessionDismissedHints.includes(hintKey),
-  );
-  const dismissHint = useAppStore((state) => state.dismissHint);
-  if (dismissed) return null;
-  return (
-    <div className="tab-hint tab-hint-dismissible">
-      <Info size={12} />
-      <span className="tab-hint-text">{children}</span>
-      <span className="tab-hint-actions">
-        <button type="button" className="tab-hint-action" onClick={() => dismissHint(hintKey)}>
-          关闭
-        </button>
-        <button type="button" className="tab-hint-action" onClick={() => dismissHint(hintKey, true)}>
-          关闭且不再提示
-        </button>
-      </span>
-    </div>
-  );
-}
 
 export function RequestEditor({ requestId }: { requestId: string }) {
   const workspace = useActiveWorkspace();

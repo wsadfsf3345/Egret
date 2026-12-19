@@ -170,7 +170,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.4') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.4-auth-hint.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -232,6 +232,17 @@ try {
   await headersHint.locator('.tab-hint-action').nth(1).click();
   await page.waitForTimeout(150);
   check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '请求头提示点击“关闭且不再提示”后隐藏');
+  await page.getByRole('tab', { name: /认证/ }).click();
+  await page.waitForTimeout(150);
+  const authHint = page.locator('.request-tab-content .tab-hint');
+  const authHintActions = (await authHint.locator('.tab-hint-action').allInnerTexts()).map((text) => text.trim());
+  check(
+    authHintActions.join(',') === '关闭,关闭且不再提示',
+    `认证提示提供“关闭”与“关闭且不再提示”按钮（${authHintActions.join(',')}）`,
+  );
+  await authHint.locator('.tab-hint-action').nth(1).click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '认证提示点击“关闭且不再提示”后隐藏');
   await page.getByRole('tab', { name: /参数/ }).click();
   await page.waitForTimeout(150);
   check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '“关闭”的提示在当前会话内保持隐藏');
@@ -618,6 +629,9 @@ try {
   await page.getByRole('tab', { name: /请求头/ }).click();
   await page.waitForTimeout(150);
   check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '刷新后“关闭且不再提示”的提示保持隐藏');
+  await page.getByRole('tab', { name: /认证/ }).click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '刷新后认证提示“关闭且不再提示”保持隐藏');
   await page.getByRole('tab', { name: /参数/ }).click();
   await page.waitForTimeout(150);
 

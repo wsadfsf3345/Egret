@@ -1,6 +1,6 @@
 # Egret API Studio
 
-当前版本：`v0.0.4`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
+当前版本：`v0.0.4-auth-hint.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
 
 硬核 IDE 风格的浏览器 API 调试扩展（Chrome / Edge，Manifest V3）。  
 在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与等效 cURL 命令。
@@ -17,7 +17,7 @@
 - **请求编辑器**：
   - `GET / POST / PUT / PATCH / DELETE / HEAD / OPTIONS`
   - URL 输入框与 Query 参数表**双向同步**（保留已禁用参数行；`{{变量}}` 占位符不会被 URL 编码破坏）
-  - Key-Value 表格编辑 Query 参数与请求头（启用/禁用、删除、添加）；查询参数与请求头提示支持「关闭」（当前会话隐藏）与「关闭且不再提示」（持久化隐藏）
+  - Key-Value 表格编辑 Query 参数与请求头（启用/禁用、删除、添加）；查询参数、请求头与认证提示均支持「关闭」（当前会话隐藏）与「关闭且不再提示」（持久化隐藏）
   - 请求体：`none`、JSON、XML、HTML、纯文本、`application/x-www-form-urlencoded`、`multipart/form-data`（文本字段 + 文件字段）、二进制文件上传
   - 认证助手：无认证、Bearer Token、Basic Auth（发送时自动 Base64）、API Key（Header 或 Query）
   - 每个请求可维护独立的 Markdown 说明（会作为接口描述写入文档）

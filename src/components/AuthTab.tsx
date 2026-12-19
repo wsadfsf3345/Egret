@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import clsx from 'clsx';
-import { Eye, EyeOff, Info, KeyRound, Lock, ShieldCheck, ShieldOff } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, ShieldOff } from 'lucide-react';
 import type { ApiRequest, AuthConfig, AuthType } from '../types';
 import { useAppStore } from '../store/useAppStore';
+import { DismissibleHint } from './DismissibleHint';
 import { Select } from './Select';
+
+const AUTH_HINT_KEY = 'request-editor.auth';
 
 const AUTH_OPTIONS: { value: AuthType; label: string; icon: typeof ShieldOff }[] = [
   { value: 'none', label: '无认证', icon: ShieldOff },
@@ -22,9 +25,9 @@ export function AuthTab({ request, requestId }: { request: ApiRequest; requestId
 
   return (
     <div className="tab-pane scroll-pane auth-tab">
-      <div className="tab-hint">
-        <Info size={12} /> 认证助手会在发送前自动生成请求头或查询参数，支持在字段中使用 <code>{'{{变量}}'}</code>。显式设置的同名请求头优先级更高。
-      </div>
+      <DismissibleHint hintKey={AUTH_HINT_KEY}>
+        认证助手会在发送前自动生成请求头或查询参数，支持在字段中使用 <code>{'{{变量}}'}</code>。显式设置的同名请求头优先级更高。
+      </DismissibleHint>
 
       <div className="auth-type-row">
         {AUTH_OPTIONS.map((option) => {
