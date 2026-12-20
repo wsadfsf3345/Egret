@@ -187,6 +187,23 @@ export interface ResponseRecord {
   error: string | null;
 }
 
+export interface RequestHistoryEntry {
+  id: string;
+  workspaceId: string;
+  requestId: string;
+  requestName: string;
+  method: HttpMethod;
+  url: string;
+  status: number | null;
+  statusText: string;
+  durationMs: number | null;
+  size: number | null;
+  mimeType: string;
+  ok: boolean;
+  error: string | null;
+  createdAt: number;
+}
+
 export interface DocsScope {
   type: 'workspace' | 'folder' | 'request';
   id?: string;

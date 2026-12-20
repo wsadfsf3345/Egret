@@ -177,7 +177,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.4-response-scroll.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.5') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -482,6 +482,84 @@ try {
   check(envResp.includes('mock todo'), '切换到新建环境后 {{baseUrl}} 解析到 Mock 服务器并成功响应');
   await page.screenshot({ path: join(shotsDir, '05-env-switched.png') });
 
+  /* ---------------- Sidebar view switcher + environments view ----- */
+  await page.locator('.sidebar-view-btn').click();
+  await page.waitForSelector('.sidebar-view-menu');
+  const sidebarViewItems = (await page.locator('.sidebar-view-menu .dropdown-item').allInnerTexts()).map((text) =>
+    text.replace(/\s+/g, ' ').trim(),
+  );
+  check(
+    sidebarViewItems.length === 3 &&
+      sidebarViewItems[0].includes('资源管理器') &&
+      sidebarViewItems[1].includes('环境') &&
+      sidebarViewItems[2].includes('历史'),
+    `侧边栏标题菜单包含资源管理器 / 环境 / 历史（${sidebarViewItems.join(' | ')}）`,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.sidebar-view-menu').count()) === 0, '按 Esc 关闭侧边栏视图菜单');
+
+  await page.locator('.sidebar-view-btn').click();
+  await page.locator('.sidebar-view-menu .dropdown-item', { hasText: '环境' }).click();
+  await page.waitForTimeout(250);
+  check(
+    (await page.locator('.panel-explorer .panel-title').innerText()).trim() === '环境' &&
+      (await page.locator('.sidebar-env-row').count()) === 3,
+    '切换到「环境」视图并列出当前工作区的 3 个环境',
+  );
+  const activeSidebarEnv = page.locator('.sidebar-env-row.active-env input.sidebar-env-name');
+  check((await activeSidebarEnv.inputValue()) === 'Mock 环境', '环境视图中当前环境高亮为 Mock 环境');
+
+  // Create an environment in the sidebar, add a variable, activate then delete it.
+  await page.locator('.panel-header-actions button[title="新建环境"]').click();
+  await page.waitForTimeout(250);
+  check((await page.locator('.sidebar-env-row').count()) === 4, '环境视图标题栏可新建环境');
+  const createdEnvRow = page.locator('.sidebar-env-row').last();
+  await createdEnvRow.locator('.sidebar-env-toggle').click();
+  await page.waitForTimeout(150);
+  await page.locator('.sidebar-env-branch').last().locator('.sidebar-add-row').click();
+  await page.waitForTimeout(150);
+  const sidebarVar = page.locator('.sidebar-env-branch').last().locator('.sidebar-var-row').first();
+  await sidebarVar.locator('input[aria-label="变量名"]').fill('sidebarKey');
+  await sidebarVar.locator('input[aria-label="变量值"]').fill('sidebar-value');
+  check(
+    (await sidebarVar.locator('input[aria-label="变量名"]').inputValue()) === 'sidebarKey' &&
+      (await sidebarVar.locator('input[aria-label="变量值"]').inputValue()) === 'sidebar-value',
+    '环境视图可直接编辑环境变量名与值',
+  );
+  await page.screenshot({ path: join(shotsDir, '12-sidebar-env.png') });
+
+  await createdEnvRow.locator('.sidebar-env-check').click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.env-switch .titlebar-btn-label').innerText()).trim() === '环境 4' &&
+      (await createdEnvRow.evaluate((el) => el.classList.contains('active-env'))),
+    '环境视图可将新环境设为当前环境',
+  );
+  // Restore Mock 环境 as active before continuing.
+  await page.locator('.sidebar-env-row.active-env .sidebar-env-check').click();
+  await page.waitForTimeout(150);
+  await page.locator('.sidebar-env-row').nth(2).locator('.sidebar-env-check').click();
+  await page.waitForTimeout(150);
+  check(
+    (await page.locator('.env-switch .titlebar-btn-label').innerText()).includes('Mock 环境'),
+    '环境视图可切回 Mock 环境',
+  );
+  // Delete the temporary environment via the sidebar row action + confirm dialog.
+  const tempEnvBranch = page.locator('.sidebar-env-branch').last();
+  await tempEnvBranch.locator('.sidebar-env-row').hover();
+  await tempEnvBranch.locator('.sidebar-row-actions button[title="删除环境"]').click();
+  await page.waitForTimeout(200);
+  await page.locator('.confirm-modal .btn-danger', { hasText: '删除环境' }).click();
+  await page.waitForTimeout(250);
+  check((await page.locator('.sidebar-env-row').count()) === 3, '环境视图可删除环境');
+
+  // Back to explorer for the remaining tests.
+  await page.locator('.sidebar-view-btn').click();
+  await page.locator('.sidebar-view-menu .dropdown-item', { hasText: '资源管理器' }).click();
+  await page.waitForTimeout(250);
+  check((await page.locator('.panel-explorer .panel-title').innerText()).trim() === '资源管理器', '可切回资源管理器视图');
+
   /* ---------------- Generated code tab ---------------------------- */
   await page.getByRole('tab', { name: /生成代码/ }).click();
   await page.waitForTimeout(300);
@@ -695,6 +773,33 @@ try {
   check((await page.locator('.request-tab-content .tab-hint').count()) === 0, '刷新后认证提示“关闭且不再提示”保持隐藏');
   await page.getByRole('tab', { name: /参数/ }).click();
   await page.waitForTimeout(150);
+
+  /* ---------------- Sidebar history view (persisted) -------------- */
+  await page.locator('.sidebar-view-btn').click();
+  await page.locator('.sidebar-view-menu .dropdown-item', { hasText: '历史' }).click();
+  await page.waitForTimeout(250);
+  const historyRows = page.locator('.history-row');
+  const historyCount = await historyRows.count();
+  check(
+    (await page.locator('.panel-explorer .panel-title').innerText()).trim() === '历史' && historyCount > 0,
+    `刷新后「历史」视图保留调用历史（${historyCount} 条）`,
+  );
+  const firstHistoryRow = historyRows.first();
+  const firstHistoryText = (await firstHistoryRow.innerText()).replace(/\s+/g, ' ').trim();
+  check(/错误|\d{3}/.test(firstHistoryText), `历史列表展示状态码或错误标记（${firstHistoryText}）`);
+  await firstHistoryRow.locator('.history-row-main').click();
+  await page.waitForTimeout(200);
+  const historyDetail = await page.locator('.history-detail').innerText();
+  check(
+    historyDetail.includes('耗时') && historyDetail.includes('时间') && historyDetail.includes('打开请求'),
+    '展开历史记录可查看 URL、时间、状态、耗时与打开原请求入口',
+  );
+  await page.screenshot({ path: join(shotsDir, '13-sidebar-history.png') });
+  // Switch back to the explorer before continuing.
+  await page.locator('.sidebar-view-btn').click();
+  await page.locator('.sidebar-view-menu .dropdown-item', { hasText: '资源管理器' }).click();
+  await page.waitForTimeout(200);
+  check((await page.locator('.panel-explorer .panel-title').innerText()).trim() === '资源管理器', '历史视图可切回资源管理器');
 
   /* ---------------- Export / import legacy ----------------------- */
   // Trigger workspace export download via UI and verify valid JSON file.

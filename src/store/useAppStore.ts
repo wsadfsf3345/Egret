@@ -10,6 +10,7 @@ import {
   type Environment,
   type KeyValueItem,
   type RequestBody,
+  type RequestHistoryEntry,
   type ResponseRecord,
   type SidePanelState,
   type Toast,
@@ -60,11 +61,39 @@ function countRequests(tree: TreeNode[], requests: Record<string, ApiRequest>): 
   return collectTreeRequestIds(tree).filter((id) => Boolean(requests[id])).length;
 }
 
+function pushHistory(draft: { history: RequestHistoryEntry[] }, entry: RequestHistoryEntry): void {
+  draft.history.unshift(entry);
+  if (draft.history.length > 500) draft.history.length = 500;
+}
+
+function isRequestHistoryEntry(value: unknown): value is RequestHistoryEntry {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Partial<RequestHistoryEntry>;
+  return (
+    typeof entry.id === 'string' &&
+    typeof entry.workspaceId === 'string' &&
+    typeof entry.requestId === 'string' &&
+    typeof entry.requestName === 'string' &&
+    typeof entry.method === 'string' &&
+    typeof entry.url === 'string' &&
+    (entry.status === null || typeof entry.status === 'number') &&
+    typeof entry.statusText === 'string' &&
+    (entry.durationMs === null || typeof entry.durationMs === 'number') &&
+    (entry.size === null || typeof entry.size === 'number') &&
+    typeof entry.mimeType === 'string' &&
+    typeof entry.ok === 'boolean' &&
+    (entry.error === null || typeof entry.error === 'string') &&
+    typeof entry.createdAt === 'number'
+  );
+}
+
 export interface AppState {
   workspaces: Workspace[];
   activeWorkspaceId: string;
   hydrated: boolean;
   responses: Record<string, ResponseRecord>;
+  /** Persisted call history for every workspace, newest first. */
+  history: RequestHistoryEntry[];
   toasts: Toast[];
   dialog: DialogState;
   sidePanel: SidePanelState;
@@ -124,6 +153,7 @@ export interface AppState {
   /* Responses */
   sendRequest: (requestId: string) => Promise<void>;
   clearResponse: (requestId: string) => void;
+  clearHistory: () => void;
 
   /* UI */
   openDialog: (dialog: NonNullable<DialogState>) => void;
@@ -147,6 +177,7 @@ export const useAppStore = create<AppState>()(
       activeWorkspaceId: initial.activeWorkspaceId,
       hydrated: false,
       responses: {},
+      history: [],
       toasts: [],
       dialog: null,
       sidePanel: null,
@@ -192,6 +223,7 @@ export const useAppStore = create<AppState>()(
           if (index === -1) return;
           const [removed] = draft.workspaces.splice(index, 1);
           for (const reqId of Object.keys(removed.requests)) delete draft.responses[reqId];
+          draft.history = draft.history.filter((entry) => entry.workspaceId !== id);
           if (draft.activeWorkspaceId === id) {
             draft.activeWorkspaceId = draft.workspaces[Math.min(index, draft.workspaces.length - 1)].id;
             draft.selectedNodeId = null;
@@ -645,9 +677,29 @@ export const useAppStore = create<AppState>()(
         if (prepared.unresolved.length > 0) {
           state.toast(`未定义变量：${prepared.unresolved.map((name) => `{{${name}}}`).join('、')}（将按原样发送）`, 'warning');
         }
+        const attemptedAt = Date.now();
+        const historyBase = {
+          workspaceId: ws.id,
+          requestId,
+          requestName: request.name,
+          method: request.method,
+          url: prepared.request.url,
+          createdAt: attemptedAt,
+        };
         if (prepared.sendError) {
           set((draft) => {
             draft.responses[requestId] = { loading: false, startedAt: null, data: null, error: prepared.sendError ?? null };
+            pushHistory(draft, {
+              ...historyBase,
+              id: newId('hist'),
+              status: null,
+              statusText: '',
+              durationMs: null,
+              size: null,
+              mimeType: '',
+              ok: false,
+              error: prepared.sendError ?? '请求准备失败',
+            });
           });
           return;
         }
@@ -662,17 +714,53 @@ export const useAppStore = create<AppState>()(
           if (sendTokens.get(requestId) !== token) return;
           const stillExists = get().workspaces.some((item) => Boolean(item.requests[requestId]));
           if (!stillExists) return;
+          const historyEntry: RequestHistoryEntry = result.ok
+            ? {
+                ...historyBase,
+                id: newId('hist'),
+                status: result.status,
+                statusText: result.statusText,
+                durationMs: result.durationMs,
+                size: result.size,
+                mimeType: result.mimeType,
+                ok: true,
+                error: null,
+              }
+            : {
+                ...historyBase,
+                id: newId('hist'),
+                status: null,
+                statusText: '',
+                durationMs: null,
+                size: null,
+                mimeType: '',
+                ok: false,
+                error: result.error,
+              };
           set((draft) => {
             draft.responses[requestId] = result.ok
               ? { loading: false, startedAt, data: result, error: null }
               : { loading: false, startedAt, data: null, error: result.error };
+            pushHistory(draft, historyEntry);
           });
         } catch (error) {
           if (sendTokens.get(requestId) !== token) return;
           const message = error instanceof Error ? error.message : String(error);
           set((draft) => {
-            if (!draft.responses[requestId]) return;
-            draft.responses[requestId] = { loading: false, startedAt, data: null, error: message };
+            if (draft.responses[requestId]) {
+              draft.responses[requestId] = { loading: false, startedAt, data: null, error: message };
+            }
+            pushHistory(draft, {
+              ...historyBase,
+              id: newId('hist'),
+              status: null,
+              statusText: '',
+              durationMs: null,
+              size: null,
+              mimeType: '',
+              ok: false,
+              error: message,
+            });
           });
         }
       },
@@ -681,6 +769,12 @@ export const useAppStore = create<AppState>()(
         sendTokens.set(requestId, (sendTokens.get(requestId) ?? 0) + 1);
         set((draft) => {
           delete draft.responses[requestId];
+        });
+      },
+
+      clearHistory: () => {
+        set((draft) => {
+          draft.history = draft.history.filter((entry) => entry.workspaceId !== draft.activeWorkspaceId);
         });
       },
 
@@ -760,17 +854,21 @@ export const useAppStore = create<AppState>()(
         activeWorkspaceId: state.activeWorkspaceId,
         wordWrap: state.wordWrap,
         dismissedHints: state.dismissedHints,
+        history: state.history,
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as
-          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap' | 'dismissedHints'>>
+          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap' | 'dismissedHints' | 'history'>>
           | undefined;
         const wordWrap = typeof persisted?.wordWrap === 'boolean' ? persisted.wordWrap : currentState.wordWrap;
         const dismissedHints = Array.isArray(persisted?.dismissedHints)
           ? persisted.dismissedHints.filter((key): key is string => typeof key === 'string')
           : currentState.dismissedHints;
+        const history = Array.isArray(persisted?.history)
+          ? persisted.history.filter(isRequestHistoryEntry)
+          : currentState.history;
         if (!Array.isArray(persisted?.workspaces) || persisted.workspaces.length === 0) {
-          return { ...currentState, wordWrap, dismissedHints };
+          return { ...currentState, wordWrap, dismissedHints, history };
         }
         // Backfill theme colors for data persisted before workspace colors existed and for malformed imports.
         const workspaces = persisted.workspaces.map((ws) => ({
@@ -781,7 +879,7 @@ export const useAppStore = create<AppState>()(
           typeof persisted.activeWorkspaceId === 'string' && workspaces.some((ws) => ws.id === persisted.activeWorkspaceId)
             ? persisted.activeWorkspaceId
             : workspaces[0].id;
-        return { ...currentState, workspaces, activeWorkspaceId, wordWrap, dismissedHints };
+        return { ...currentState, workspaces, activeWorkspaceId, wordWrap, dismissedHints, history };
       },
       onRehydrateStorage: () => (state, error) => {
         if (error) {

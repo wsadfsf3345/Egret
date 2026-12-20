@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import clsx from 'clsx';
 import {
   BookOpen,
+  Check,
+  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   Copy,
@@ -11,9 +13,12 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Globe,
+  History,
   MoreHorizontal,
   Pencil,
   Plus,
+  Settings2,
   Trash2,
 } from 'lucide-react';
 import type { TreeNode } from '../types';
@@ -32,6 +37,16 @@ import { useActiveWorkspace } from '../store/selectors';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MethodBadge } from './MethodBadge';
+import { SidebarEnvironments } from './SidebarEnvironments';
+import { SidebarHistory } from './SidebarHistory';
+
+type SidebarView = 'explorer' | 'environments' | 'history';
+
+const SIDEBAR_VIEWS: { id: SidebarView; label: string; icon: typeof FolderOpen }[] = [
+  { id: 'explorer', label: '资源管理器', icon: FolderOpen },
+  { id: 'environments', label: '环境', icon: Globe },
+  { id: 'history', label: '历史', icon: History },
+];
 
 interface RenameState {
   id: string;
@@ -73,7 +88,12 @@ export function Explorer() {
   const openDialog = useAppStore((state) => state.openDialog);
   const toast = useAppStore((state) => state.toast);
   const selectedNodeId = useAppStore((state) => state.selectedNodeId);
+  const addEnvironment = useAppStore((state) => state.addEnvironment);
+  const clearHistory = useAppStore((state) => state.clearHistory);
+  const history = useAppStore((state) => state.history);
 
+  const [view, setView] = useState<SidebarView>('explorer');
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState<RenameState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -85,9 +105,21 @@ export function Explorer() {
   useEffect(() => {
     setRenaming(null);
     setMenu(null);
+    setViewMenuOpen(false);
     setDragId(null);
     setDropTarget(null);
   }, [workspaceId]);
+
+  useEffect(() => {
+    if (!viewMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setViewMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewMenuOpen]);
 
   useEffect(() => {
     const onRenameRequest = (event: Event) => {
@@ -108,6 +140,8 @@ export function Explorer() {
 
   const folderCount = flattenFolders(workspace.tree, workspace.requests).length;
   const requestCount = Object.keys(workspace.requests).length;
+  const historyCount = history.filter((entry) => entry.workspaceId === workspace.id).length;
+  const activeView = SIDEBAR_VIEWS.find((item) => item.id === view) ?? SIDEBAR_VIEWS[0];
 
   const startRename = (state: RenameState) => {
     cancelRenameRef.current = false;
@@ -460,60 +494,149 @@ export function Explorer() {
   return (
     <aside className="panel-explorer">
       <div className="panel-header">
-        <span className="panel-title">资源管理器</span>
+        <div className="sidebar-view-anchor">
+          <button
+            type="button"
+            className={clsx('panel-title sidebar-view-btn', viewMenuOpen && 'active')}
+            onClick={() => setViewMenuOpen((open) => !open)}
+            aria-haspopup="menu"
+            aria-expanded={viewMenuOpen}
+            title="切换侧边栏视图"
+          >
+            <span>{activeView.label}</span>
+            <ChevronDown size={11} />
+          </button>
+          {viewMenuOpen && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setViewMenuOpen(false)} />
+              <div className="dropdown sidebar-view-menu" role="menu" aria-label="侧边栏视图">
+                {SIDEBAR_VIEWS.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={view === item.id}
+                      className={clsx('dropdown-item', view === item.id && 'selected')}
+                      onClick={() => {
+                        setView(item.id);
+                        setViewMenuOpen(false);
+                      }}
+                    >
+                      <span className="dropdown-check">{view === item.id && <Check size={12} />}</span>
+                      <Icon size={13} />
+                      <span className="flex-1">{item.label}</span>
+                      {item.id === 'environments' && <span className="dropdown-meta">{workspace.environments.length} 个</span>}
+                      {item.id === 'history' && <span className="dropdown-meta">{historyCount} 条</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
         <div className="panel-header-actions">
-          <button type="button" className="icon-btn" title="新建请求" onClick={() => createRequestIn(null)}>
-            <FilePlus size={14} />
-          </button>
-          <button type="button" className="icon-btn" title="新建根文件夹" onClick={() => createFolderIn(null)}>
-            <FolderPlus size={14} />
-          </button>
-          <button type="button" className="icon-btn" title="折叠全部文件夹" onClick={collapseAll}>
-            <ChevronsDownUp size={14} />
-          </button>
+          {view === 'explorer' && (
+            <>
+              <button type="button" className="icon-btn" title="新建请求" onClick={() => createRequestIn(null)}>
+                <FilePlus size={14} />
+              </button>
+              <button type="button" className="icon-btn" title="新建根文件夹" onClick={() => createFolderIn(null)}>
+                <FolderPlus size={14} />
+              </button>
+              <button type="button" className="icon-btn" title="折叠全部文件夹" onClick={collapseAll}>
+                <ChevronsDownUp size={14} />
+              </button>
+            </>
+          )}
+          {view === 'environments' && (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                title="新建环境"
+                onClick={() => {
+                  addEnvironment(`环境 ${workspace.environments.length + 1}`);
+                  toast('已新建环境，请修改名称并添加变量', 'success');
+                }}
+              >
+                <Plus size={14} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="管理环境变量…"
+                onClick={() => openDialog({ type: 'environments', envId: workspace.activeEnvironmentId ?? undefined })}
+              >
+                <Settings2 size={14} />
+              </button>
+            </>
+          )}
+          {view === 'history' && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="清空当前工作区历史"
+              disabled={historyCount === 0}
+              onClick={() => {
+                clearHistory();
+                toast('已清空当前工作区的调用历史', 'info');
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
         </div>
       </div>
 
-      <div
-        className={clsx('tree-scroll', dropTarget === '__root__' && 'drop-root')}
-        onDragOver={handleRootDragOver}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget === '__root__') setDropTarget(null);
-        }}
-        onDrop={handleRootDrop}
-        onContextMenu={(event) => {
-          if (event.target === event.currentTarget) event.preventDefault();
-        }}
-      >
-        {workspace.tree.length === 0 ? (
-          <div className="tree-empty">
-            <div className="tree-empty-icon">
-              <FolderPlus size={26} strokeWidth={1.4} />
-            </div>
-            <div className="tree-empty-title">工作区还是空的</div>
-            <div className="tree-empty-desc">新建一个请求开始调试，或在顶部点击「导入」载入已有集合。</div>
-            <div className="tree-empty-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => createRequestIn(null)}>
-                <Plus size={12} /> 新建请求
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => createFolderIn(null)}>
-                <FolderPlus size={12} /> 新建文件夹
-              </button>
-            </div>
+      {view === 'explorer' && (
+        <>
+          <div
+            className={clsx('tree-scroll', dropTarget === '__root__' && 'drop-root')}
+            onDragOver={handleRootDragOver}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget === '__root__') setDropTarget(null);
+            }}
+            onDrop={handleRootDrop}
+            onContextMenu={(event) => {
+              if (event.target === event.currentTarget) event.preventDefault();
+            }}
+          >
+            {workspace.tree.length === 0 ? (
+              <div className="tree-empty">
+                <div className="tree-empty-icon">
+                  <FolderPlus size={26} strokeWidth={1.4} />
+                </div>
+                <div className="tree-empty-title">工作区还是空的</div>
+                <div className="tree-empty-desc">新建一个请求开始调试，或在顶部点击「导入」载入已有集合。</div>
+                <div className="tree-empty-actions">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => createRequestIn(null)}>
+                    <Plus size={12} /> 新建请求
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => createFolderIn(null)}>
+                    <FolderPlus size={12} /> 新建文件夹
+                  </button>
+                </div>
+              </div>
+            ) : (
+              workspace.tree.map((node) => renderNode(node, 0))
+            )}
           </div>
-        ) : (
-          workspace.tree.map((node) => renderNode(node, 0))
-        )}
-      </div>
 
-      <div className="explorer-footer">
-        <span>
-          {requestCount} 个请求 · {folderCount} 个文件夹
-        </span>
-        <span className="explorer-footer-hint" title="拖动条目可移动到文件夹或工作区根目录">
-          拖拽可移动
-        </span>
-      </div>
+          <div className="explorer-footer">
+            <span>
+              {requestCount} 个请求 · {folderCount} 个文件夹
+            </span>
+            <span className="explorer-footer-hint" title="拖动条目可移动到文件夹或工作区根目录">
+              拖拽可移动
+            </span>
+          </div>
+        </>
+      )}
+
+      {view === 'environments' && <SidebarEnvironments />}
+      {view === 'history' && <SidebarHistory />}
 
       {menu && menuLoc && (
         <ContextMenu x={menu.x} y={menu.y} items={buildMenuItems(menuLoc.node)} onClose={() => setMenu(null)} />
