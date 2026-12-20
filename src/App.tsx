@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
+import { useCallback, useEffect, useState } from 'react';
+import clsx from 'clsx';
+import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import { Feather } from 'lucide-react';
 import { DocsModal } from './components/DocsModal';
 import { EnvironmentModal } from './components/EnvironmentModal';
@@ -70,9 +71,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const responsePanelRef = usePanelRef();
+  const [responseCollapsed, setResponseCollapsed] = useState(false);
+
   const explorerLayout = useDefaultLayout({ id: 'egret-layout-explorer', storage: layoutStorage, panelIds: ['explorer', 'main'] });
   const horizontalLayout = useDefaultLayout({ id: 'egret-layout-main-h', storage: layoutStorage, panelIds: ['request', 'response'] });
   const verticalLayout = useDefaultLayout({ id: 'egret-layout-main-v', storage: layoutStorage, panelIds: ['request', 'response'] });
+
+  const toggleResponsePanel = useCallback(() => {
+    const panel = responsePanelRef.current;
+    if (!panel) return;
+    const collapsed = panel.isCollapsed();
+    if (collapsed) panel.expand();
+    else panel.collapse();
+    setResponseCollapsed(!collapsed);
+  }, [responsePanelRef]);
+
+  const mainOrientation = isNarrow ? 'vertical' : 'horizontal';
+
+  // Keep the arrow in sync with drag-collapse and restored layouts.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const panel = responsePanelRef.current;
+      if (panel) setResponseCollapsed(panel.isCollapsed());
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [mainOrientation, workspace?.id, hydrated, responsePanelRef]);
 
   if (!hydrated && !bootTimedOut) {
     return (
@@ -87,7 +111,6 @@ export default function App() {
   }
 
   const mainLayout = isNarrow ? verticalLayout : horizontalLayout;
-  const mainOrientation = isNarrow ? 'vertical' : 'horizontal';
 
   return (
     <div className="app">
@@ -125,13 +148,28 @@ export default function App() {
                         minSize={isNarrow ? 190 : 340}
                         className="split-panel request-panel"
                       >
-                        <RequestEditor key={`${workspace?.id ?? ''}:${activeRequest.id}`} requestId={activeRequest.id} />
+                        <RequestEditor
+                          key={`${workspace?.id ?? ''}:${activeRequest.id}`}
+                          requestId={activeRequest.id}
+                          responseCollapsed={responseCollapsed}
+                          onToggleResponse={toggleResponsePanel}
+                        />
                       </Panel>
-                      <Separator className={`resize-separator ${isNarrow ? 'horizontal' : 'vertical'}`} />
+                      <Separator
+                        className={clsx(
+                          'resize-separator',
+                          isNarrow ? 'horizontal' : 'vertical',
+                          responseCollapsed && 'collapsed',
+                        )}
+                      />
                       <Panel
                         id="response"
                         defaultSize="50%"
                         minSize={isNarrow ? 170 : 280}
+                        collapsible
+                        collapsedSize="0%"
+                        panelRef={responsePanelRef}
+                        onResize={(panelSize) => setResponseCollapsed(panelSize.inPixels <= 0)}
                         className="split-panel response-panel-wrap"
                       >
                         <ResponsePanel requestId={activeRequest.id} />

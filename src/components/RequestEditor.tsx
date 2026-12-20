@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import clsx from 'clsx';
-import { Check, ChevronDown, Info, Loader2, Send, Terminal } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Send, Terminal } from 'lucide-react';
 import { HTTP_METHODS, type ApiRequest, type HttpMethod, type KeyValueItem } from '../types';
 import { curlGenerator } from '../lib/codegen';
 import { copyText, formatClock } from '../lib/format';
@@ -42,7 +42,15 @@ const BODY_BADGE: Record<ApiRequest['body']['type'], string> = {
 const PARAMS_HINT_KEY = 'request-editor.params';
 const HEADERS_HINT_KEY = 'request-editor.headers';
 
-export function RequestEditor({ requestId }: { requestId: string }) {
+export function RequestEditor({
+  requestId,
+  responseCollapsed = false,
+  onToggleResponse,
+}: {
+  requestId: string;
+  responseCollapsed?: boolean;
+  onToggleResponse?: () => void;
+}) {
   const workspace = useActiveWorkspace();
   const response = useResponse(requestId);
   const renameRequest = useAppStore((state) => state.renameRequest);
@@ -139,6 +147,19 @@ export function RequestEditor({ requestId }: { requestId: string }) {
         <span className="request-updated" title="最后修改时间">
           更新于 {formatClock(request.updatedAt)}
         </span>
+        {onToggleResponse && (
+          <button
+            type="button"
+            className="response-toggle-btn"
+            title={responseCollapsed ? '打开响应面板' : '关闭响应面板'}
+            aria-label={responseCollapsed ? '打开响应面板' : '关闭响应面板'}
+            aria-expanded={!responseCollapsed}
+            aria-controls="egret-response-panel"
+            onClick={onToggleResponse}
+          >
+            {responseCollapsed ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
+          </button>
+        )}
       </div>
 
       <div className="url-bar">

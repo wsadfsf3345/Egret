@@ -177,7 +177,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.5') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.55-response-toggle.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -284,6 +284,36 @@ try {
   const responseBody = await page.locator('.response-content').innerText();
   check(responseBody.includes('"echo": "ok"') && responseBody.includes('foo=bar'), '响应体显示 mock /echo 返回内容（含查询参数）');
   check(echoRequests.length === 1 && echoRequests[0].url === '/echo?foo=bar&x=1', 'mock 服务器收到带查询参数的 GET 请求');
+
+  /* ---------------- Response panel toggle arrow ------------------- */
+  const responseToggle = page.locator('.request-updated + .response-toggle-btn');
+  check(
+    (await responseToggle.count()) === 1 &&
+      (await responseToggle.getAttribute('title')) === '关闭响应面板' &&
+      (await responseToggle.getAttribute('aria-expanded')) === 'true',
+    '「更新于」旁显示可关闭响应面板的箭头',
+  );
+  await responseToggle.click();
+  await page.waitForTimeout(350);
+  const collapsedWidth = await page.locator('.response-panel-wrap').evaluate((el) => el.getBoundingClientRect().width);
+  check(
+    (await responseToggle.getAttribute('title')) === '打开响应面板' &&
+      (await responseToggle.getAttribute('aria-expanded')) === 'false' &&
+      collapsedWidth < 2 &&
+      (await page.locator('.resize-separator.collapsed').count()) === 1,
+    `点击箭头可关闭响应面板（宽度 ${collapsedWidth.toFixed(1)}px）`,
+  );
+  await page.screenshot({ path: join(shotsDir, '01-response-collapsed.png') });
+  await responseToggle.click();
+  await page.waitForTimeout(350);
+  const expandedWidth = await page.locator('.response-panel-wrap').evaluate((el) => el.getBoundingClientRect().width);
+  check(
+    (await responseToggle.getAttribute('title')) === '关闭响应面板' &&
+      (await responseToggle.getAttribute('aria-expanded')) === 'true' &&
+      expandedWidth > 100 &&
+      (await page.locator('.response-content').isVisible()),
+    `再次点击箭头可重新打开响应面板（宽度 ${expandedWidth.toFixed(1)}px）`,
+  );
 
   // Params table -> URL sync: disable x row? Just add a row via table add button and check URL.
   await page.getByRole('tab', { name: /参数/ }).click();

@@ -137,7 +137,7 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
   };
 
   return (
-    <section className="response-panel">
+    <section className="response-panel" id="egret-response-panel">
       <div className="response-header">
         <span className="panel-title">响应</span>
         {data && !loading && (

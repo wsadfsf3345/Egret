@@ -1,6 +1,6 @@
 # Egret API Studio
 
-当前版本：`v0.0.5`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
+当前版本：`v0.0.55-response-toggle.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
 
 硬核 IDE 风格的浏览器 API 调试扩展（Chrome / Edge，Manifest V3）。  
 在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与等效 cURL 命令。
@@ -23,7 +23,7 @@
   - 请求体：`none`、JSON、XML、HTML、纯文本、`application/x-www-form-urlencoded`、`multipart/form-data`（文本字段 + 文件字段）、二进制文件上传
   - 认证助手：无认证、Bearer Token、Basic Auth（发送时自动 Base64）、API Key（Header 或 Query）
   - 每个请求可维护独立的 Markdown 说明（会作为接口描述写入文档）
-  - `Ctrl + Enter` 发送；`Ctrl + N` 新建请求
+  - `Ctrl + Enter` 发送；`Ctrl + N` 新建请求；标题栏「更新于」旁的箭头可随时关闭或重新打开响应面板
 - **环境变量**：
   - 多环境切换；侧边栏「环境」视图支持新建、重命名、复制、删除、设为当前环境，并可展开环境直接编辑变量（启用/禁用、**Secret 敏感标记**与值明文显隐）；原环境管理弹窗仍可从标题栏打开
   - 变量语法 `{{变量名}}` 可用于 URL、参数、请求头、请求体与认证
@@ -119,6 +119,7 @@ npm run icons   # scripts/generate-icons.mjs 使用 sharp 从矢量源生成 16/
 
 - 打开的请求标签超出标签栏可用宽度时，右侧出现 `>>` 溢出按钮并显示隐藏数量；点击后在弹窗列表中展示当前无法完整显示的标签页，可点击切换（自动滚动到可视区域）或关闭，按 `Esc` 或点击外部关闭弹窗。
 - 响应区第一行仅保留「响应体 / 响应头 / 生成代码」页签；响应体的自动换行、美化/原始、HTML 预览/源码以及复制/下载位于第二行独立工具栏中，生成代码页签则在代码面板工具栏中提供语言、变量解析与自动换行操作。
+- 请求标题栏「更新于」右侧的箭头用于关闭或重新打开响应面板：收起后请求编辑区占满宽度并隐藏分隔条，再点一次恢复此前面板尺寸与内容。
 
 ### 工作区与请求
 
