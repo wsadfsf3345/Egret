@@ -17,6 +17,7 @@ import { createVariable } from '../lib/defaults';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveWorkspace } from '../store/selectors';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useVariableRenamePrompt } from './VariableRenamePrompt';
 
 /** Sidebar view for managing the active workspace's environments and variables. */
 export function SidebarEnvironments() {
@@ -28,6 +29,7 @@ export function SidebarEnvironments() {
   const setActiveEnvironment = useAppStore((state) => state.setActiveEnvironment);
   const setEnvVariables = useAppStore((state) => state.setEnvVariables);
   const toast = useAppStore((state) => state.toast);
+  const { trackKeyFocus, trackKeyBlur, prompt: renamePrompt } = useVariableRenamePrompt();
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
@@ -222,6 +224,11 @@ export function SidebarEnvironments() {
                             spellCheck={false}
                             autoComplete="off"
                             aria-label="变量名"
+                            onFocus={(event) => trackKeyFocus(variable.id, event.currentTarget.value)}
+                            onBlur={(event) => trackKeyBlur(variable.id, event.currentTarget.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') event.currentTarget.blur();
+                            }}
                             onChange={(event) => updateVariable(env.id, variable.id, { key: event.target.value })}
                           />
                           <button
@@ -297,6 +304,8 @@ export function SidebarEnvironments() {
           setPendingDelete(null);
         }}
       />
+
+      {renamePrompt}
     </>
   );
 }

@@ -177,7 +177,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.55-response-toggle.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.5-variable-rename.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -512,6 +512,52 @@ try {
   check(envResp.includes('mock todo'), '切换到新建环境后 {{baseUrl}} 解析到 Mock 服务器并成功响应');
   await page.screenshot({ path: join(shotsDir, '05-env-switched.png') });
 
+  /* ---------------- Variable rename prompt + auto replace -------- */
+  await page.locator('.env-switch').click();
+  await page.getByRole('button', { name: /管理环境变量/ }).click();
+  await page.waitForSelector('.env-modal');
+  const baseUrlKeyInput = page.locator('.env-row').first().locator('.env-col-key input');
+  await baseUrlKeyInput.fill('apiBaseUrl');
+  await baseUrlKeyInput.press('Tab');
+  await page.waitForSelector('.confirm-modal');
+  await page.waitForTimeout(200);
+  const renamePromptText = await page.locator('.confirm-modal').innerText();
+  check(
+    renamePromptText.includes('修改变量名称') &&
+      renamePromptText.includes('{{baseUrl}}') &&
+      renamePromptText.includes('{{apiBaseUrl}}') &&
+      (await page.locator('.confirm-modal .btn-primary').innerText()).includes('是，自动替换') &&
+      (await page.locator('.confirm-modal .btn', { hasText: '否，不替换' }).count()) === 1,
+    '修改环境变量名后弹窗询问是否自动替换工作区引用',
+  );
+  await page.screenshot({ path: join(shotsDir, '13-variable-rename-prompt.png') });
+  await page.locator('.confirm-modal .btn-primary', { hasText: '是，自动替换' }).click();
+  await page.waitForTimeout(250);
+  check((await page.locator('.confirm-modal').count()) === 0, '点击自动替换后关闭提示弹窗');
+  await page.locator('.env-modal .modal-footer button', { hasText: '完成' }).click();
+  await page.waitForTimeout(250);
+  check(
+    (await urlInput.inputValue()) === '{{apiBaseUrl}}/todos/1',
+    `选择自动替换后请求中的变量引用同步更新（${await urlInput.inputValue()}）`,
+  );
+
+  // Rename back to baseUrl for the remaining tests.
+  await page.locator('.env-switch').click();
+  await page.getByRole('button', { name: /管理环境变量/ }).click();
+  await page.waitForSelector('.env-modal');
+  const renamedKeyInput = page.locator('.env-row').first().locator('.env-col-key input');
+  await renamedKeyInput.fill('baseUrl');
+  await renamedKeyInput.press('Tab');
+  await page.waitForSelector('.confirm-modal');
+  await page.locator('.confirm-modal .btn-primary', { hasText: '是，自动替换' }).click();
+  await page.waitForTimeout(200);
+  await page.locator('.env-modal .modal-footer button', { hasText: '完成' }).click();
+  await page.waitForTimeout(250);
+  check(
+    (await urlInput.inputValue()) === '{{baseUrl}}/todos/1',
+    '变量名替换回 baseUrl 后请求引用同步恢复',
+  );
+
   /* ---------------- Sidebar view switcher + environments view ----- */
   await page.locator('.sidebar-view-btn').click();
   await page.waitForSelector('.sidebar-view-menu');
@@ -556,6 +602,22 @@ try {
     (await sidebarVar.locator('input[aria-label="变量名"]').inputValue()) === 'sidebarKey' &&
       (await sidebarVar.locator('input[aria-label="变量值"]').inputValue()) === 'sidebar-value',
     '环境视图可直接编辑环境变量名与值',
+  );
+  const sidebarKeyInput = sidebarVar.locator('input[aria-label="变量名"]');
+  await sidebarKeyInput.fill('sidebarRenamed');
+  await sidebarKeyInput.press('Tab');
+  await page.waitForSelector('.confirm-modal');
+  check(
+    (await page.locator('.confirm-modal').innerText()).includes('修改变量名称'),
+    '在侧边栏环境视图修改变量名后同样弹出替换提示',
+  );
+  await page.locator('.confirm-modal .btn', { hasText: '否，不替换' }).click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.confirm-modal').count()) === 0 &&
+      (await sidebarKeyInput.inputValue()) === 'sidebarRenamed' &&
+      (await sidebarVar.locator('input[aria-label="变量值"]').inputValue()) === 'sidebar-value',
+    '选择不替换时保留变量新名称且不改动其他内容',
   );
   await page.screenshot({ path: join(shotsDir, '12-sidebar-env.png') });
 

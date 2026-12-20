@@ -20,6 +20,7 @@ import { useAppStore } from '../store/useAppStore';
 import { useActiveWorkspace } from '../store/selectors';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Modal } from './Modal';
+import { useVariableRenamePrompt } from './VariableRenamePrompt';
 
 export function EnvironmentModal() {
   const workspace = useActiveWorkspace();
@@ -32,6 +33,7 @@ export function EnvironmentModal() {
   const setActiveEnvironment = useAppStore((state) => state.setActiveEnvironment);
   const setEnvVariables = useAppStore((state) => state.setEnvVariables);
   const toast = useAppStore((state) => state.toast);
+  const { trackKeyFocus, trackKeyBlur, prompt: renamePrompt } = useVariableRenamePrompt();
 
   const open = dialog?.type === 'environments';
   const requestedEnvId = dialog?.type === 'environments' ? dialog.envId : undefined;
@@ -273,6 +275,11 @@ export function EnvironmentModal() {
                             placeholder="变量名，如 baseUrl"
                             spellCheck={false}
                             autoComplete="off"
+                            onFocus={(event) => trackKeyFocus(variable.id, event.currentTarget.value)}
+                            onBlur={(event) => trackKeyBlur(variable.id, event.currentTarget.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') event.currentTarget.blur();
+                            }}
                             onChange={(event) => updateVariable(variable.id, { key: event.target.value })}
                           />
                         </span>
@@ -349,6 +356,8 @@ export function EnvironmentModal() {
           setPendingDelete(null);
         }}
       />
+
+      {renamePrompt}
     </>
   );
 }

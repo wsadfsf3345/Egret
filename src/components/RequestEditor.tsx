@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Send, Terminal } from 'lucide-react';
 import { HTTP_METHODS, type ApiRequest, type HttpMethod, type KeyValueItem } from '../types';
@@ -64,6 +64,13 @@ export function RequestEditor({
   const request = workspace?.requests[requestId];
   const [activeTab, setActiveTab] = useState<RequestTab>('params');
   const [urlDraft, setUrlDraft] = useState(() => (request ? buildRequestUrl(request.url, request.params) : ''));
+  const editingUrlRef = useRef(false);
+
+  // Reflect external URL rewrites (e.g. global variable rename) unless the user is typing.
+  useEffect(() => {
+    if (editingUrlRef.current || !request) return;
+    setUrlDraft(buildRequestUrl(request.url, request.params));
+  }, [request?.url, request?.params]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -187,8 +194,14 @@ export function RequestEditor({
             spellCheck={false}
             autoComplete="off"
             aria-label="请求 URL"
+            onFocus={() => {
+              editingUrlRef.current = true;
+            }}
             onChange={(event) => handleUrlChange(event.target.value)}
-            onBlur={normalizeUrlDraft}
+            onBlur={() => {
+              editingUrlRef.current = false;
+              normalizeUrlDraft();
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                 event.preventDefault();
