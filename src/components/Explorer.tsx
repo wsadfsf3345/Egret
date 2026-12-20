@@ -32,6 +32,7 @@ import {
   moveNode,
 } from '../lib/tree';
 import { RENAME_NODE_EVENT, type RenameNodeKind } from '../lib/uiEvents';
+import { focusedRequestId } from '../lib/panes';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveWorkspace } from '../store/selectors';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -435,7 +436,7 @@ export function Explorer() {
 
     const request = workspace.requests[node.requestId];
     if (!request) return null;
-    const isActive = workspace.activeTabId === node.requestId;
+    const isActive = focusedRequestId(workspace) === node.requestId;
     const isRenaming = renaming?.id === node.requestId;
     const response = responses[node.requestId];
     const statusTone = response?.loading ? 'loading' : response?.error ? 'error' : response?.data ? 'success' : null;

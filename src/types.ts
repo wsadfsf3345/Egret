@@ -104,6 +104,17 @@ export interface Environment {
   variables: EnvVariable[];
 }
 
+export type EditorPaneId = 'primary' | 'split';
+
+/** `horizontal` places panes left/right; `vertical` stacks them top/bottom. */
+export type SplitOrientation = 'horizontal' | 'vertical';
+
+export interface SplitPaneState {
+  orientation: SplitOrientation;
+  openTabs: string[];
+  activeTabId: string | null;
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -116,6 +127,10 @@ export interface Workspace {
   activeEnvironmentId: string | null;
   openTabs: string[];
   activeTabId: string | null;
+  /** Optional secondary editor pane (split view) with its own tab bar. */
+  splitPane: SplitPaneState | null;
+  /** Pane receiving tabs opened from the explorer / keyboard shortcuts. */
+  focusedPane: EditorPaneId;
   createdAt: number;
   updatedAt: number;
 }

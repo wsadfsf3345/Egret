@@ -108,6 +108,8 @@ export function createWorkspace(name = '新工作区', description = '', color =
     activeEnvironmentId: null,
     openTabs: [],
     activeTabId: null,
+    splitPane: null,
+    focusedPane: 'primary',
     createdAt: ts,
     updatedAt: ts,
   };
@@ -252,6 +254,8 @@ export function createInitialState(): { workspaces: Workspace[]; activeWorkspace
     activeEnvironmentId: envDemo.id,
     openTabs: [getTodo.id],
     activeTabId: getTodo.id,
+    splitPane: null,
+    focusedPane: 'primary',
     createdAt: ts,
     updatedAt: ts,
   };

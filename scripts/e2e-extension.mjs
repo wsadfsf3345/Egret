@@ -157,8 +157,19 @@ try {
     `标题栏菜单在编辑与帮助之间新增视图 / 搜索 / 工具 / 扩展 / 工作区 / 高级（${menubarLabels.join(',')}）`,
   );
   await page.locator('.app-menubar .menubar-btn', { hasText: '视图' }).click();
+  await page.waitForSelector('.view-menu');
+  const viewMenuText = (await page.locator('.view-menu .dropdown-item').allInnerTexts()).map((text) =>
+    text.replace(/\s+/g, ' ').trim(),
+  );
+  check(
+    ['深色', '白色', '淡黄色', '自定义主题', '左右拆分', '上下拆分', '合并拆分'].every((label) =>
+      viewMenuText.some((item) => item.includes(label)),
+    ),
+    `视图菜单提供三种预设主题 / 自定义主题与左右拆分 / 上下拆分 / 合并拆分（${viewMenuText.length} 项）`,
+  );
+  await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
-  check((await page.locator('.dropdown').count()) === 0, '新增标题栏按钮暂不展开功能菜单');
+  check((await page.locator('.view-menu').count()) === 0, '按 Esc 关闭视图菜单');
 
   // Help → About side panel with gray folder graphic.
   await page.locator('.app-menubar .menubar-btn', { hasText: '帮助' }).click();
@@ -177,7 +188,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.5-variable-rename.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.6') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -207,6 +218,195 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
   check((await page.locator('.edit-menu').count()) === 0, '按 Esc 关闭标题栏下拉菜单');
+
+  /* ---------------- View menu: themes ---------------------------- */
+  const openViewMenu = async () => {
+    await page.locator('.app-menubar .menubar-btn', { hasText: '视图' }).click();
+    await page.waitForSelector('.view-menu');
+  };
+  const readThemeState = async () =>
+    page.evaluate(() => {
+      const root = document.documentElement;
+      const style = getComputedStyle(root);
+      return {
+        mode: root.dataset.theme,
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        bg1: style.getPropertyValue('--bg-1').trim(),
+        accent: style.getPropertyValue('--accent').trim(),
+      };
+    });
+  await openViewMenu();
+  await page.locator('.view-menu [data-theme-option="light"]').click();
+  await page.waitForTimeout(250);
+  let themeState = await readThemeState();
+  check(
+    themeState.mode === 'light' &&
+      themeState.bodyBg === 'rgb(255, 255, 255)' &&
+      themeState.bg1 === '#ffffff' &&
+      themeState.accent === '#2563eb',
+    `视图 → 白色切换亮色主题并更新全局变量（${themeState.bodyBg} / ${themeState.accent}）`,
+  );
+  await page.screenshot({ path: join(shotsDir, '02-theme-light.png') });
+  await openViewMenu();
+  await page.locator('.view-menu [data-theme-option="sepia"]').click();
+  await page.waitForTimeout(250);
+  themeState = await readThemeState();
+  check(
+    themeState.mode === 'sepia' &&
+      themeState.bodyBg === 'rgb(248, 241, 223)' &&
+      themeState.bg1 === '#f8f1df' &&
+      themeState.accent === '#a35a00',
+    `视图 → 淡黄色切换护眼主题（${themeState.bodyBg} / ${themeState.accent}）`,
+  );
+  await page.screenshot({ path: join(shotsDir, '02-theme-sepia.png') });
+  await openViewMenu();
+  await page.locator('.view-menu [data-theme-option="custom"]').click();
+  await page.waitForSelector('.theme-dialog');
+  check(
+    (await page.locator('.theme-dialog .theme-color-row').count()) === 4 &&
+      (await page.locator('.theme-custom-preview').isVisible()),
+    '视图 → 自定义主题打开四色调色板弹窗并展示实时预览',
+  );
+  await page.locator('.theme-dialog input[data-theme-color="background"]').evaluate((el) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(el, '#102030');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.waitForTimeout(250);
+  themeState = await readThemeState();
+  check(
+    themeState.mode === 'custom' && themeState.bodyBg === 'rgb(16, 32, 48)' && themeState.accent === '#3ddc97',
+    `自定义主题背景色实时生效（${themeState.bodyBg} / ${themeState.accent}）`,
+  );
+  await page.locator('.theme-dialog input[data-theme-color="accent"]').evaluate((el) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(el, '#ff3355');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.waitForTimeout(250);
+  themeState = await readThemeState();
+  const previewButtonBg = await page
+    .locator('.theme-preview-button')
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  check(
+    themeState.accent === '#ff3355' && previewButtonBg === 'rgb(255, 51, 85)',
+    `自定义主题强调色实时应用并同步预览（${themeState.accent} / ${previewButtonBg}）`,
+  );
+  await page.screenshot({ path: join(shotsDir, '02-custom-theme.png') });
+  await page.locator('.theme-dialog .modal-footer .btn-primary').click();
+  await page.waitForTimeout(200);
+  check((await page.locator('.theme-dialog').count()) === 0 && (await readThemeState()).mode === 'custom', '自定义主题弹窗关闭后主题保持生效');
+  await openViewMenu();
+  await page.locator('.view-menu [data-theme-option="dark"]').click();
+  await page.waitForTimeout(250);
+  themeState = await readThemeState();
+  check(
+    themeState.mode === 'dark' && themeState.bodyBg === 'rgb(23, 24, 27)' && themeState.accent === '#3574f0',
+    `视图 → 深色恢复默认暗色主题（${themeState.bodyBg} / ${themeState.accent}）`,
+  );
+
+  /* ---------------- View menu: split editor ---------------------- */
+  await openViewMenu();
+  await page.locator('.view-menu [data-layout-option="horizontal"]').click();
+  await page.waitForSelector('.split-editors.split-horizontal');
+  await page.waitForTimeout(500);
+  const splitPaneState = await page.evaluate(() => {
+    const panes = Array.from(document.querySelectorAll('.editor-pane'));
+    return {
+      panes: panes.length,
+      tabBars: document.querySelectorAll('.request-tabs-bar').length,
+      focusedPane: document.querySelector('.editor-pane[data-focused="true"]')?.getAttribute('data-pane'),
+      splitActive: document.querySelector('.editor-pane[data-pane="split"] .editor-tab.active')?.getAttribute('title'),
+      primaryActive: document.querySelector('.editor-pane[data-pane="primary"] .editor-tab.active')?.getAttribute('title'),
+    };
+  });
+  check(
+    splitPaneState.panes === 2 &&
+      splitPaneState.tabBars === 2 &&
+      splitPaneState.focusedPane === 'split' &&
+      splitPaneState.splitActive === splitPaneState.primaryActive &&
+      splitPaneState.splitActive?.includes('获取待办详情'),
+    `视图 → 左右拆分生成两个独立标签栏窗格，新窗格聚焦并继承当前请求（${splitPaneState.splitActive}）`,
+  );
+  await page.locator('.tree-request-row', { hasText: '待办列表' }).click();
+  await page.waitForTimeout(350);
+  const splitTitlesAfterOpen = await page
+    .locator('.editor-pane[data-pane="split"] .editor-tab')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('title') || ''));
+  const primaryTitlesAfterOpen = await page
+    .locator('.editor-pane[data-pane="primary"] .editor-tab')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('title') || ''));
+  check(
+    splitTitlesAfterOpen.length === 2 &&
+      splitTitlesAfterOpen.some((title) => title.includes('待办列表')) &&
+      primaryTitlesAfterOpen.length === 1 &&
+      primaryTitlesAfterOpen[0].includes('获取待办详情'),
+    '拆分窗格打开新请求不会修改另一窗格的标签栏',
+  );
+  await page.locator('.editor-pane[data-pane="primary"] .editor-tab.active').click();
+  await page.waitForTimeout(200);
+  await page.locator('.tree-request-row', { hasText: '获取用户' }).click();
+  await page.waitForTimeout(350);
+  const independentState = await page.evaluate(() => ({
+    focusedPane: document.querySelector('.editor-pane[data-focused="true"]')?.getAttribute('data-pane'),
+    primaryActive: document.querySelector('.editor-pane[data-pane="primary"] .editor-tab.active')?.getAttribute('title'),
+    primaryCount: document.querySelectorAll('.editor-pane[data-pane="primary"] .editor-tab').length,
+    splitActive: document.querySelector('.editor-pane[data-pane="split"] .editor-tab.active')?.getAttribute('title'),
+    statusRequest: document.querySelector('.statusbar-request')?.textContent?.trim(),
+  }));
+  check(
+    independentState.focusedPane === 'primary' &&
+      independentState.primaryActive?.includes('获取用户') &&
+      independentState.primaryCount === 2 &&
+      independentState.splitActive?.includes('待办列表') &&
+      independentState.statusRequest === '获取用户',
+    '点击窗格即可切换焦点，资源管理器在聚焦窗格打开请求且两窗格标签互不影响',
+  );
+  await page.locator('.editor-pane[data-pane="split"] .editor-tab.active').click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.statusbar-request').innerText()).trim() === '待办列表',
+    '聚焦拆分窗格后状态栏同步显示该窗格当前请求',
+  );
+  await page.screenshot({ path: join(shotsDir, '03-split-horizontal.png') });
+  await openViewMenu();
+  await page.locator('.view-menu [data-layout-option="vertical"]').click();
+  await page.waitForSelector('.split-editors.split-vertical');
+  await page.waitForTimeout(500);
+  const verticalTabs = await page
+    .locator('.editor-pane[data-pane="split"] .editor-tab')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('title') || ''));
+  check(
+    (await page.locator('.editor-pane').count()) === 2 && verticalTabs.length === 2,
+    '视图 → 上下拆分调整拆分方向并保留两个窗格的标签',
+  );
+  await page.screenshot({ path: join(shotsDir, '03-split-vertical.png') });
+  await openViewMenu();
+  await page.locator('.view-menu [data-layout-option="merge"]').click();
+  await page.waitForTimeout(450);
+  const mergedTitles = await page
+    .locator('.editor-pane[data-pane="primary"] .editor-tab')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('title') || ''));
+  const mergedActive = await page.locator('.editor-pane[data-pane="primary"] .editor-tab.active').getAttribute('title');
+  check(
+    (await page.locator('.editor-pane').count()) === 1 &&
+      (await page.locator('.split-editors').count()) === 0 &&
+      mergedTitles.length === 3 &&
+      ['获取待办详情', '待办列表', '获取用户'].every((name) => mergedTitles.some((title) => title.includes(name))) &&
+      Boolean(mergedActive?.includes('待办列表')),
+    `视图 → 合并拆分把两窗格标签去重合并回单页并恢复单标签栏（${mergedTitles.join(' | ')}）`,
+  );
+  await page.locator('.editor-pane[data-pane="primary"] .editor-tab', { hasText: '获取待办详情' }).click({ button: 'right' });
+  await page.waitForSelector('.ctx-menu');
+  await page.locator('.ctx-menu .ctx-item', { hasText: '关闭其他标签页' }).click();
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('.editor-pane .editor-tab').count()) === 1 &&
+      (await page.locator('.editor-pane .editor-tab.active').getAttribute('title'))?.includes('获取待办详情'),
+    '合并后可通过标签菜单清理其他标签并恢复初始状态',
+  );
 
   /* ---------------- URL editor + params sync ---------------------- */
   await page.locator('.tree-request-row', { hasText: '待办详情' }).click();
@@ -837,6 +1037,10 @@ try {
   await page.locator('.statusbar-toggle').click();
   await page.waitForTimeout(200);
   check((await page.locator('.statusbar-toggle').getAttribute('data-word-wrap')) === 'off', '刷新前关闭自动换行以便验证持久化');
+  await openViewMenu();
+  await page.locator('.view-menu [data-theme-option="sepia"]').click();
+  await page.waitForTimeout(250);
+  check((await readThemeState()).mode === 'sepia', '刷新前切换到淡黄色主题以验证主题持久化');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.workbench');
   await page.waitForTimeout(800);
@@ -846,6 +1050,15 @@ try {
   check(activeEnvLabel.includes('Mock 环境'), `刷新后当前环境保持为 Mock 环境（${activeEnvLabel}）`);
   const persistedWrap = await page.locator('.statusbar-toggle').getAttribute('data-word-wrap');
   check(persistedWrap === 'off', `刷新后自动换行开关状态保持为关闭（${persistedWrap}）`);
+  const persistedTheme = await readThemeState();
+  check(
+    persistedTheme.mode === 'sepia' && persistedTheme.bodyBg === 'rgb(248, 241, 223)',
+    `刷新后淡黄色主题保持生效（${persistedTheme.mode} / ${persistedTheme.bodyBg}）`,
+  );
+  await openViewMenu();
+  await page.locator('.view-menu [data-theme-option="dark"]').click();
+  await page.waitForTimeout(250);
+  check((await readThemeState()).mode === 'dark', '验证主题持久化后恢复深色主题');
   await page.locator('.statusbar-toggle').click();
   await page.waitForTimeout(200);
   check(

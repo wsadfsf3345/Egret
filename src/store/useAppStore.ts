@@ -6,6 +6,7 @@ import {
   type AuthConfig,
   type BodyType,
   type DialogState,
+  type EditorPaneId,
   type EnvVariable,
   type Environment,
   type KeyValueItem,
@@ -13,6 +14,7 @@ import {
   type RequestHistoryEntry,
   type ResponseRecord,
   type SidePanelState,
+  type SplitOrientation,
   type Toast,
   type TreeNode,
   type Workspace,
@@ -35,6 +37,23 @@ import { sendWireRequest } from '../lib/transport';
 import { replaceVariableReferencesInWorkspace } from '../lib/variableRename';
 import { normalizeWorkspaceColor } from '../lib/workspaceColors';
 import {
+  applyMerge,
+  applySplit,
+  closeTabInPane,
+  normalizePaneState,
+  paneFor,
+  removeTabsFromPane,
+  resolveOpenTarget,
+} from '../lib/panes';
+import {
+  DEFAULT_THEME_SETTINGS,
+  normalizeHexColor,
+  normalizeThemeSettings,
+  type CustomThemeColorKey,
+  type ThemeMode,
+  type ThemeSettings,
+} from '../lib/theme';
+import {
   cloneRootNodes,
   cloneSubtree,
   collectRequestIds,
@@ -53,9 +72,12 @@ function activeWorkspace(draft: { workspaces: Workspace[]; activeWorkspaceId: st
   return draft.workspaces.find((ws) => ws.id === draft.activeWorkspaceId);
 }
 
-function openTab(ws: Workspace, requestId: string): void {
-  if (!ws.openTabs.includes(requestId)) ws.openTabs.push(requestId);
-  ws.activeTabId = requestId;
+function openTab(ws: Workspace, requestId: string, paneId?: EditorPaneId): void {
+  const target = resolveOpenTarget(ws, paneId);
+  const pane = paneFor(ws, target);
+  if (!pane.openTabs.includes(requestId)) pane.openTabs.push(requestId);
+  pane.activeTabId = requestId;
+  if (ws.splitPane) ws.focusedPane = target;
 }
 
 function countRequests(tree: TreeNode[], requests: Record<string, ApiRequest>): number {
@@ -105,6 +127,8 @@ export interface AppState {
   sessionDismissedHints: string[];
   /** UI hints permanently dismissed across sessions. */
   dismissedHints: string[];
+  /** Active theme (dark / light / sepia / custom). */
+  theme: ThemeSettings;
 
   setHydrated: () => void;
 
@@ -116,7 +140,10 @@ export interface AppState {
   setActiveWorkspace: (id: string) => void;
 
   /* Tree */
-  addRequest: (parentFolderId: string | null, options?: { name?: string; open?: boolean }) => string;
+  addRequest: (
+    parentFolderId: string | null,
+    options?: { name?: string; open?: boolean; pane?: EditorPaneId },
+  ) => string;
   addFolder: (parentFolderId: string | null, name?: string) => string;
   toggleFolder: (folderId: string) => void;
   renameFolder: (folderId: string, name: string) => void;
@@ -136,9 +163,14 @@ export interface AppState {
 
   /* Tabs */
   openRequest: (requestId: string) => void;
-  closeTab: (requestId: string) => void;
-  setActiveTab: (requestId: string) => void;
-  closeOtherTabs: (requestId: string) => void;
+  closeTab: (requestId: string, paneId?: EditorPaneId) => void;
+  setActiveTab: (requestId: string, paneId?: EditorPaneId) => void;
+  closeOtherTabs: (requestId: string, paneId?: EditorPaneId) => void;
+
+  /* Split editor */
+  splitEditor: (orientation: SplitOrientation) => void;
+  mergeEditors: () => void;
+  setFocusedPane: (paneId: EditorPaneId) => void;
 
   /* Environments */
   addEnvironment: (name?: string) => string;
@@ -166,6 +198,9 @@ export interface AppState {
   setSelectedNodeId: (id: string | null) => void;
   setWordWrap: (enabled: boolean) => void;
   toggleWordWrap: () => void;
+  setThemeMode: (mode: ThemeMode) => void;
+  setCustomThemeColor: (key: CustomThemeColorKey, value: string) => void;
+  resetCustomTheme: () => void;
   dismissHint: (hintKey: string, permanent?: boolean) => void;
   toast: (message: string, kind?: Toast['kind']) => void;
   removeToast: (id: string) => void;
@@ -188,6 +223,7 @@ export const useAppStore = create<AppState>()(
       wordWrap: true,
       sessionDismissedHints: [],
       dismissedHints: [],
+      theme: DEFAULT_THEME_SETTINGS,
 
       setHydrated: () =>
         set((draft) => {
@@ -257,6 +293,8 @@ export const useAppStore = create<AppState>()(
           activeEnvironmentId: activeIndex >= 0 ? environments[activeIndex]?.id ?? null : null,
           openTabs: [],
           activeTabId: null,
+          splitPane: null,
+          focusedPane: 'primary',
           createdAt: ts,
           updatedAt: ts,
         };
@@ -287,7 +325,7 @@ export const useAppStore = create<AppState>()(
           ws.tree = insertNode(ws.tree, parentFolderId, node);
           ws.updatedAt = now();
           if (options.open !== false) {
-            openTab(ws, request.id);
+            openTab(ws, request.id, options.pane);
             draft.selectedNodeId = request.id;
           }
         });
@@ -348,9 +386,6 @@ export const useAppStore = create<AppState>()(
           const loc = findNodeLocation(ws.tree, nodeId);
           if (!loc) return;
           const closing = new Set(collectRequestIds(loc.node));
-          const previousTabs = [...ws.openTabs];
-          const previousActive = ws.activeTabId;
-          const previousIndex = previousActive ? previousTabs.indexOf(previousActive) : -1;
           const selectedWasRemoved = draft.selectedNodeId === nodeId || (draft.selectedNodeId !== null && closing.has(draft.selectedNodeId));
 
           ws.tree = removeNode(ws.tree, nodeId).tree;
@@ -360,17 +395,13 @@ export const useAppStore = create<AppState>()(
             sendTokens.set(reqId, (sendTokens.get(reqId) ?? 0) + 1);
           }
 
-          const remaining = previousTabs.filter((id) => !closing.has(id));
-          if (previousActive && closing.has(previousActive)) {
-            const right = remaining.find((id) => previousTabs.indexOf(id) > previousIndex);
-            const left = [...remaining].reverse().find((id) => previousTabs.indexOf(id) < previousIndex);
-            ws.activeTabId = right ?? left ?? remaining[0] ?? null;
-          } else if (previousActive && !remaining.includes(previousActive)) {
-            ws.activeTabId = remaining[0] ?? null;
-          }
-          ws.openTabs = remaining;
+          removeTabsFromPane(ws, closing);
+          if (ws.splitPane) removeTabsFromPane(ws.splitPane, closing);
           ws.updatedAt = now();
-          if (selectedWasRemoved) draft.selectedNodeId = ws.activeTabId;
+          if (selectedWasRemoved) {
+            draft.selectedNodeId =
+              ws.splitPane && ws.focusedPane === 'split' ? ws.splitPane.activeTabId : ws.activeTabId;
+          }
         });
       },
 
@@ -506,34 +537,108 @@ export const useAppStore = create<AppState>()(
         });
       },
 
-      closeTab: (requestId) => {
+      closeTab: (requestId, paneId) => {
         set((draft) => {
           const ws = activeWorkspace(draft);
           if (!ws) return;
-          if (!ws.openTabs.includes(requestId)) return;
-          const next = nextActiveTab(ws.openTabs, ws.activeTabId, requestId);
-          ws.openTabs = ws.openTabs.filter((id) => id !== requestId);
-          ws.activeTabId = next;
-          if (draft.selectedNodeId === requestId) draft.selectedNodeId = next;
+          let target: EditorPaneId;
+          if (paneId === 'split' && ws.splitPane) {
+            target = 'split';
+          } else if (paneId === 'primary') {
+            target = 'primary';
+          } else if (ws.splitPane && ws.focusedPane === 'split' && ws.splitPane.openTabs.includes(requestId)) {
+            target = 'split';
+          } else if (ws.openTabs.includes(requestId)) {
+            target = 'primary';
+          } else if (ws.splitPane?.openTabs.includes(requestId)) {
+            target = 'split';
+          } else {
+            return;
+          }
+          const pane = paneFor(ws, target);
+          if (!closeTabInPane(pane, requestId)) return;
+          if (draft.selectedNodeId === requestId) {
+            const focused = ws.splitPane && ws.focusedPane === 'split' ? ws.splitPane : ws;
+            draft.selectedNodeId = focused.activeTabId;
+          }
         });
       },
 
-      setActiveTab: (requestId) => {
+      setActiveTab: (requestId, paneId) => {
         set((draft) => {
           const ws = activeWorkspace(draft);
-          if (!ws || !ws.openTabs.includes(requestId)) return;
-          ws.activeTabId = requestId;
+          if (!ws) return;
+          let target: EditorPaneId | null = null;
+          if (paneId === 'split' && ws.splitPane?.openTabs.includes(requestId)) {
+            target = 'split';
+          } else if (paneId === 'primary' && ws.openTabs.includes(requestId)) {
+            target = 'primary';
+          } else if (!paneId) {
+            if (ws.splitPane && ws.focusedPane === 'split' && ws.splitPane.openTabs.includes(requestId)) {
+              target = 'split';
+            } else if (ws.openTabs.includes(requestId)) {
+              target = 'primary';
+            } else if (ws.splitPane?.openTabs.includes(requestId)) {
+              target = 'split';
+            }
+          }
+          if (!target) return;
+          paneFor(ws, target).activeTabId = requestId;
+          if (ws.splitPane) ws.focusedPane = target;
           draft.selectedNodeId = requestId;
         });
       },
 
-      closeOtherTabs: (requestId) => {
+      closeOtherTabs: (requestId, paneId) => {
         set((draft) => {
           const ws = activeWorkspace(draft);
-          if (!ws || !ws.openTabs.includes(requestId)) return;
-          ws.openTabs = [requestId];
-          ws.activeTabId = requestId;
+          if (!ws) return;
+          const target: EditorPaneId =
+            paneId === 'split' && ws.splitPane
+              ? 'split'
+              : paneId === 'primary'
+                ? 'primary'
+                : ws.openTabs.includes(requestId)
+                  ? 'primary'
+                  : 'split';
+          const pane = paneFor(ws, target);
+          if (target === 'split' && !ws.splitPane) return;
+          if (!pane.openTabs.includes(requestId)) return;
+          pane.openTabs = [requestId];
+          pane.activeTabId = requestId;
+          if (ws.splitPane) ws.focusedPane = target;
           draft.selectedNodeId = requestId;
+        });
+      },
+
+      /* -------------------------- Split editor ---------------------- */
+      splitEditor: (orientation) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          const hadSplit = Boolean(ws.splitPane);
+          applySplit(ws, orientation);
+          if (!hadSplit) ws.focusedPane = 'split';
+          ws.updatedAt = now();
+        });
+      },
+
+      mergeEditors: () => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws || !applyMerge(ws)) return;
+          draft.selectedNodeId = ws.activeTabId;
+          ws.updatedAt = now();
+        });
+      },
+
+      setFocusedPane: (paneId) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          if (paneId === 'split' && !ws.splitPane) return;
+          if (ws.focusedPane === paneId) return;
+          ws.focusedPane = paneId;
         });
       },
 
@@ -639,6 +744,8 @@ export const useAppStore = create<AppState>()(
               activeEnvironmentId: data.activeEnvironmentId,
               openTabs: firstRequest ? [firstRequest] : [],
               activeTabId: firstRequest ?? null,
+              splitPane: null,
+              focusedPane: 'primary',
               createdAt: ts,
               updatedAt: ts,
             };
@@ -834,6 +941,27 @@ export const useAppStore = create<AppState>()(
         });
       },
 
+      setThemeMode: (mode) => {
+        set((draft) => {
+          draft.theme.mode = mode;
+        });
+      },
+
+      setCustomThemeColor: (key, value) => {
+        set((draft) => {
+          const fallback = DEFAULT_THEME_SETTINGS.custom[key];
+          draft.theme.custom[key] = normalizeHexColor(value, fallback);
+          draft.theme.mode = 'custom';
+        });
+      },
+
+      resetCustomTheme: () => {
+        set((draft) => {
+          draft.theme.custom = { ...DEFAULT_THEME_SETTINGS.custom };
+          draft.theme.mode = 'custom';
+        });
+      },
+
       dismissHint: (hintKey, permanent = false) => {
         set((draft) => {
           const dismissed = permanent ? draft.dismissedHints : draft.sessionDismissedHints;
@@ -868,10 +996,11 @@ export const useAppStore = create<AppState>()(
         wordWrap: state.wordWrap,
         dismissedHints: state.dismissedHints,
         history: state.history,
+        theme: state.theme,
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as
-          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap' | 'dismissedHints' | 'history'>>
+          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap' | 'dismissedHints' | 'history' | 'theme'>>
           | undefined;
         const wordWrap = typeof persisted?.wordWrap === 'boolean' ? persisted.wordWrap : currentState.wordWrap;
         const dismissedHints = Array.isArray(persisted?.dismissedHints)
@@ -880,19 +1009,26 @@ export const useAppStore = create<AppState>()(
         const history = Array.isArray(persisted?.history)
           ? persisted.history.filter(isRequestHistoryEntry)
           : currentState.history;
+        const theme = normalizeThemeSettings(persisted?.theme);
         if (!Array.isArray(persisted?.workspaces) || persisted.workspaces.length === 0) {
-          return { ...currentState, wordWrap, dismissedHints, history };
+          return { ...currentState, wordWrap, dismissedHints, history, theme };
         }
-        // Backfill theme colors for data persisted before workspace colors existed and for malformed imports.
-        const workspaces = persisted.workspaces.map((ws) => ({
-          ...ws,
-          color: normalizeWorkspaceColor(ws.color),
-        }));
+        // Backfill theme colors / split panes for data persisted by older versions and malformed imports.
+        const workspaces = persisted.workspaces.map((ws) => {
+          const next: Workspace = {
+            ...ws,
+            color: normalizeWorkspaceColor(ws.color),
+            splitPane: ws.splitPane ?? null,
+            focusedPane: ws.focusedPane === 'split' ? 'split' : 'primary',
+          };
+          normalizePaneState(next);
+          return next;
+        });
         const activeWorkspaceId =
           typeof persisted.activeWorkspaceId === 'string' && workspaces.some((ws) => ws.id === persisted.activeWorkspaceId)
             ? persisted.activeWorkspaceId
             : workspaces[0].id;
-        return { ...currentState, workspaces, activeWorkspaceId, wordWrap, dismissedHints, history };
+        return { ...currentState, workspaces, activeWorkspaceId, wordWrap, dismissedHints, history, theme };
       },
       onRehydrateStorage: () => (state, error) => {
         if (error) {

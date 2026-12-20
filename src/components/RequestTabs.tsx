@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { ChevronsRight, FilePlus, Loader2, Plus, X } from 'lucide-react';
+import type { EditorPaneId } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveWorkspace } from '../store/selectors';
 import { ContextMenu } from './ContextMenu';
@@ -25,8 +26,9 @@ interface OverflowMenuState {
   maxHeight: number;
 }
 
-export function RequestTabs() {
+export function RequestTabs({ paneId = 'primary' }: { paneId?: EditorPaneId }) {
   const workspace = useActiveWorkspace();
+  const pane = workspace ? (paneId === 'split' ? workspace.splitPane : workspace) : null;
   const responses = useAppStore((state) => state.responses);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
   const closeTab = useAppStore((state) => state.closeTab);
@@ -41,14 +43,14 @@ export function RequestTabs() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const tabs = useMemo(() => {
-    if (!workspace) return [];
-    return workspace.openTabs
+    if (!workspace || !pane) return [];
+    return pane.openTabs
       .map((id) => ({ id, request: workspace.requests[id] }))
       .filter((tab): tab is { id: string; request: NonNullable<typeof tab.request> } => Boolean(tab.request));
-  }, [workspace]);
+  }, [workspace, pane]);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
-  const activeTabId = workspace?.activeTabId ?? null;
+  const activeTabId = pane?.activeTabId ?? null;
   const tabsSignature = tabs.map(({ id, request }) => `${id}:${request.method}:${request.name}`).join('\u0001');
 
   const measureOverflow = useCallback(() => {
@@ -148,7 +150,7 @@ export function RequestTabs() {
     };
   }, [overflowOpen]);
 
-  if (!workspace) return null;
+  if (!workspace || !pane) return null;
 
   const openMenu = (event: MouseEvent, requestId: string) => {
     event.preventDefault();
@@ -157,8 +159,8 @@ export function RequestTabs() {
   };
 
   const closeMany = (id: string) => {
-    const others = workspace.openTabs.filter((tabId) => tabId !== id);
-    for (const tabId of others) closeTab(tabId);
+    const others = pane.openTabs.filter((tabId) => tabId !== id);
+    for (const tabId of others) closeTab(tabId, paneId);
   };
 
   const openOverflowMenu = (event: MouseEvent<HTMLButtonElement>) => {
@@ -184,10 +186,16 @@ export function RequestTabs() {
     .filter((tab): tab is { id: string; request: NonNullable<(typeof tabs)[number]['request']> } => Boolean(tab));
 
   return (
-    <div className="request-tabs-bar" role="tablist" aria-label="已打开的请求" ref={barRef}>
+    <div
+      className="request-tabs-bar"
+      role="tablist"
+      aria-label={paneId === 'split' ? '已打开的请求（拆分窗格）' : '已打开的请求'}
+      data-pane={paneId}
+      ref={barRef}
+    >
       <div className="request-tabs-scroll" ref={scrollRef} onScroll={measureOverflow}>
         {tabs.map(({ id, request }) => {
-          const active = workspace.activeTabId === id;
+          const active = pane.activeTabId === id;
           const loading = responses[id]?.loading;
           const hasError = Boolean(responses[id]?.error);
           const hasData = Boolean(responses[id]?.data);
@@ -200,17 +208,17 @@ export function RequestTabs() {
               data-tab-id={id}
               className={clsx('editor-tab', active && 'active')}
               title={`${request.method} ${request.name}`}
-              onClick={() => setActiveTab(id)}
+              onClick={() => setActiveTab(id, paneId)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
-                  setActiveTab(id);
+                  setActiveTab(id, paneId);
                 }
               }}
               onAuxClick={(event) => {
                 if (event.button === 1) {
                   event.preventDefault();
-                  closeTab(id);
+                  closeTab(id, paneId);
                 }
               }}
               onContextMenu={(event) => openMenu(event, id)}
@@ -229,7 +237,7 @@ export function RequestTabs() {
                 aria-label={`关闭 ${request.name}`}
                 onClick={(event) => {
                   event.stopPropagation();
-                  closeTab(id);
+                  closeTab(id, paneId);
                 }}
               >
                 <X size={12} />
@@ -256,7 +264,7 @@ export function RequestTabs() {
         type="button"
         className="editor-tab-add"
         title="新建请求"
-        onClick={() => addRequest(null, { open: true })}
+        onClick={() => addRequest(null, { open: true, pane: paneId })}
       >
         <Plus size={14} />
       </button>
@@ -309,7 +317,7 @@ export function RequestTabs() {
                         className="tabs-overflow-item"
                         title={`${request.method} ${request.name}`}
                         onClick={() => {
-                          setActiveTab(id);
+                          setActiveTab(id, paneId);
                           setOverflowOpen(false);
                         }}
                       >
@@ -328,7 +336,7 @@ export function RequestTabs() {
                         className="tabs-overflow-close"
                         title="关闭标签页"
                         aria-label={`关闭 ${request.name}`}
-                        onClick={() => closeTab(id)}
+                        onClick={() => closeTab(id, paneId)}
                       >
                         <X size={12} />
                       </button>
@@ -347,8 +355,8 @@ export function RequestTabs() {
           y={menu.y}
           onClose={() => setMenu(null)}
           items={[
-            { key: 'close', label: '关闭', onSelect: () => closeTab(menu.requestId) },
-            { key: 'close-others', label: '关闭其他标签页', disabled: tabs.length <= 1, onSelect: () => closeOtherTabs(menu.requestId) },
+            { key: 'close', label: '关闭', onSelect: () => closeTab(menu.requestId, paneId) },
+            { key: 'close-others', label: '关闭其他标签页', disabled: tabs.length <= 1, onSelect: () => closeOtherTabs(menu.requestId, paneId) },
             { key: 'close-all', label: '关闭全部标签页', disabled: tabs.length === 0, onSelect: () => closeMany(menu.requestId) },
             { key: 'divider', divider: true },
             {

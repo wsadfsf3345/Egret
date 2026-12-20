@@ -1,4 +1,5 @@
 import type { ApiRequest, ResponseRecord, Workspace } from '../types';
+import { focusedRequestId } from '../lib/panes';
 import { useAppStore } from './useAppStore';
 
 export function useActiveWorkspace(): Workspace {
@@ -7,8 +8,9 @@ export function useActiveWorkspace(): Workspace {
 
 export function useActiveRequest(): ApiRequest | undefined {
   const workspace = useActiveWorkspace();
-  if (!workspace?.activeTabId) return undefined;
-  return workspace.requests[workspace.activeTabId];
+  const requestId = focusedRequestId(workspace);
+  if (!workspace || !requestId) return undefined;
+  return workspace.requests[requestId];
 }
 
 const EMPTY_RESPONSE: ResponseRecord = { loading: false, startedAt: null, data: null, error: null };

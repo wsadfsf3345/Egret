@@ -1,46 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import clsx from 'clsx';
-import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from 'react-resizable-panels';
+import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { Feather } from 'lucide-react';
 import { DocsModal } from './components/DocsModal';
+import { EditorPane } from './components/EditorPane';
 import { EnvironmentModal } from './components/EnvironmentModal';
 import { Explorer } from './components/Explorer';
-import { RequestEditor } from './components/RequestEditor';
-import { RequestTabs } from './components/RequestTabs';
-import { ResponsePanel } from './components/ResponsePanel';
 import { SidePanel } from './components/SidePanel';
 import { StatusBar } from './components/StatusBar';
 import { TitleBar } from './components/TitleBar';
 import { ToastHost } from './components/ToastHost';
-import { WorkspaceOverview } from './components/WorkspaceOverview';
 import { useMediaQuery } from './hooks/useMediaQuery';
+import { layoutStorage } from './lib/layoutStorage';
+import { applyThemeToDocument } from './lib/theme';
 import { useAppStore } from './store/useAppStore';
 import { useActiveWorkspace } from './store/selectors';
-
-const layoutStorage = {
-  getItem: (name: string) => {
-    try {
-      return window.localStorage.getItem(name);
-    } catch {
-      return null;
-    }
-  },
-  setItem: (name: string, value: string) => {
-    try {
-      window.localStorage.setItem(name, value);
-    } catch {
-      // layout persistence is best-effort
-    }
-  },
-};
 
 export default function App() {
   const hydrated = useAppStore((state) => state.hydrated);
   const workspace = useActiveWorkspace();
-  const activeRequestId = workspace?.activeTabId ?? null;
-  const activeRequest = activeRequestId ? workspace?.requests[activeRequestId] : undefined;
+  const theme = useAppStore((state) => state.theme);
   const isNarrow = useMediaQuery('(max-width: 1024px)');
   const [bootTimedOut, setBootTimedOut] = useState(false);
+
+  // Apply the persisted theme palette as CSS custom properties on <html>.
+  useEffect(() => {
+    applyThemeToDocument(theme);
+  }, [theme]);
 
   // Safety net: never leave the studio stuck on the boot screen if storage hangs.
   useEffect(() => {
@@ -71,32 +57,17 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const responsePanelRef = usePanelRef();
-  const [responseCollapsed, setResponseCollapsed] = useState(false);
-
   const explorerLayout = useDefaultLayout({ id: 'egret-layout-explorer', storage: layoutStorage, panelIds: ['explorer', 'main'] });
-  const horizontalLayout = useDefaultLayout({ id: 'egret-layout-main-h', storage: layoutStorage, panelIds: ['request', 'response'] });
-  const verticalLayout = useDefaultLayout({ id: 'egret-layout-main-v', storage: layoutStorage, panelIds: ['request', 'response'] });
-
-  const toggleResponsePanel = useCallback(() => {
-    const panel = responsePanelRef.current;
-    if (!panel) return;
-    const collapsed = panel.isCollapsed();
-    if (collapsed) panel.expand();
-    else panel.collapse();
-    setResponseCollapsed(!collapsed);
-  }, [responsePanelRef]);
-
-  const mainOrientation = isNarrow ? 'vertical' : 'horizontal';
-
-  // Keep the arrow in sync with drag-collapse and restored layouts.
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      const panel = responsePanelRef.current;
-      if (panel) setResponseCollapsed(panel.isCollapsed());
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [mainOrientation, workspace?.id, hydrated, responsePanelRef]);
+  const splitHorizontalLayout = useDefaultLayout({
+    id: 'egret-layout-editors-horizontal',
+    storage: layoutStorage,
+    panelIds: ['editor-primary', 'editor-split'],
+  });
+  const splitVerticalLayout = useDefaultLayout({
+    id: 'egret-layout-editors-vertical',
+    storage: layoutStorage,
+    panelIds: ['editor-primary', 'editor-split'],
+  });
 
   if (!hydrated && !bootTimedOut) {
     return (
@@ -110,7 +81,8 @@ export default function App() {
     );
   }
 
-  const mainLayout = isNarrow ? verticalLayout : horizontalLayout;
+  const splitPane = workspace?.splitPane ?? null;
+  const splitLayout = splitPane?.orientation === 'vertical' ? splitVerticalLayout : splitHorizontalLayout;
 
   return (
     <div className="app">
@@ -131,54 +103,31 @@ export default function App() {
             <Separator className="resize-separator" />
             <Panel id="main" minSize={460} className="main-panel">
               <main className="main-area">
-                <RequestTabs />
-                <div className="main-body">
-                  {activeRequest ? (
-                    <Group
-                      key={`${mainOrientation}-${workspace?.id ?? ''}`}
-                      id={`egret-main-group-${mainOrientation}`}
-                      orientation={mainOrientation}
-                      className="main-split"
-                      defaultLayout={mainLayout.defaultLayout}
-                      onLayoutChanged={mainLayout.onLayoutChanged}
-                    >
-                      <Panel
-                        id="request"
-                        defaultSize="50%"
-                        minSize={isNarrow ? 190 : 340}
-                        className="split-panel request-panel"
-                      >
-                        <RequestEditor
-                          key={`${workspace?.id ?? ''}:${activeRequest.id}`}
-                          requestId={activeRequest.id}
-                          responseCollapsed={responseCollapsed}
-                          onToggleResponse={toggleResponsePanel}
-                        />
-                      </Panel>
-                      <Separator
-                        className={clsx(
-                          'resize-separator',
-                          isNarrow ? 'horizontal' : 'vertical',
-                          responseCollapsed && 'collapsed',
-                        )}
-                      />
-                      <Panel
-                        id="response"
-                        defaultSize="50%"
-                        minSize={isNarrow ? 170 : 280}
-                        collapsible
-                        collapsedSize="0%"
-                        panelRef={responsePanelRef}
-                        onResize={(panelSize) => setResponseCollapsed(panelSize.inPixels <= 0)}
-                        className="split-panel response-panel-wrap"
-                      >
-                        <ResponsePanel requestId={activeRequest.id} />
-                      </Panel>
-                    </Group>
-                  ) : (
-                    <WorkspaceOverview />
-                  )}
-                </div>
+                {splitPane && workspace ? (
+                  <Group
+                    key={`split-${workspace.id}-${splitPane.orientation}`}
+                    id={`egret-editors-${splitPane.orientation}`}
+                    orientation={splitPane.orientation}
+                    className={clsx('main-split', 'split-editors', `split-${splitPane.orientation}`)}
+                    defaultLayout={splitLayout.defaultLayout}
+                    onLayoutChanged={splitLayout.onLayoutChanged}
+                  >
+                    <Panel id="editor-primary" defaultSize="50%" minSize={200} className="editor-pane-panel">
+                      <EditorPane paneId="primary" isNarrow={isNarrow} forceVerticalInner={splitPane.orientation === 'horizontal'} />
+                    </Panel>
+                    <Separator
+                      className={clsx(
+                        'resize-separator',
+                        splitPane.orientation === 'horizontal' ? 'vertical' : 'horizontal',
+                      )}
+                    />
+                    <Panel id="editor-split" defaultSize="50%" minSize={200} className="editor-pane-panel">
+                      <EditorPane paneId="split" isNarrow={isNarrow} forceVerticalInner={splitPane.orientation === 'horizontal'} />
+                    </Panel>
+                  </Group>
+                ) : (
+                  <EditorPane paneId="primary" isNarrow={isNarrow} />
+                )}
               </main>
             </Panel>
           </Group>

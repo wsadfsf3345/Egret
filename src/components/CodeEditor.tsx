@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import clsx from 'clsx';
 import { buildEditorExtensions, type EditorLanguage } from '../lib/editorExtensions';
-import { egretCodeMirrorTheme } from '../lib/editorTheme';
+import { buildEgretCodeMirrorTheme } from '../lib/editorTheme';
+import { resolveThemePalette } from '../lib/theme';
 import type { JsonKeyHint } from '../lib/jsonCompletion';
 import { useAppStore } from '../store/useAppStore';
 
@@ -34,17 +35,19 @@ export function CodeEditor({
   ariaLabel,
 }: CodeEditorProps) {
   const wordWrap = useAppStore((state) => state.wordWrap);
+  const theme = useAppStore((state) => state.theme);
   const extensions = useMemo(
     () => buildEditorExtensions(language, { readOnly, lint, getJsonHints, wordWrap }),
     [language, readOnly, lint, getJsonHints, wordWrap],
   );
+  const cmTheme = useMemo(() => buildEgretCodeMirrorTheme(resolveThemePalette(theme)), [theme]);
 
   return (
     <div className={clsx('code-editor-host', className)} data-language={language}>
       <CodeMirror
         value={value}
         height="100%"
-        theme={egretCodeMirrorTheme}
+        theme={cmTheme}
         extensions={extensions}
         onChange={onChange}
         editable={!readOnly}
@@ -84,16 +87,18 @@ export interface ReadonlyCodeProps {
 /** Read-only CodeMirror viewer used for responses, generated code and docs source. */
 export function ReadonlyCode({ value, language, className, ariaLabel, fold = true }: ReadonlyCodeProps) {
   const wordWrap = useAppStore((state) => state.wordWrap);
+  const theme = useAppStore((state) => state.theme);
   const extensions = useMemo(
     () => buildEditorExtensions(language, { readOnly: true, wordWrap }),
     [language, wordWrap],
   );
+  const cmTheme = useMemo(() => buildEgretCodeMirrorTheme(resolveThemePalette(theme)), [theme]);
   return (
     <div className={clsx('code-editor-host', className)} data-language={language}>
       <CodeMirror
         value={value}
         height="100%"
-        theme={egretCodeMirrorTheme}
+        theme={cmTheme}
         extensions={extensions}
         editable={false}
         readOnly

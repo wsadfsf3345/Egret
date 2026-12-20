@@ -4,6 +4,8 @@ import {
   Check,
   ChevronDown,
   ClipboardPaste,
+  Columns2,
+  Combine,
   Copy,
   Download,
   Feather,
@@ -16,11 +18,15 @@ import {
   GitBranch,
   Globe,
   Info,
+  Moon,
+  Palette,
   Pencil,
   Plus,
   Redo2,
+  Rows2,
   Settings2,
   SquarePlus,
+  Sun,
   Trash2,
   Undo2,
   Upload,
@@ -36,6 +42,8 @@ import {
   editUndo,
   type EditActionResult,
 } from '../lib/textEditing';
+import { focusedRequestId } from '../lib/panes';
+import { THEME_PRESETS, type ThemeMode } from '../lib/theme';
 import { requestInlineRename } from '../lib/uiEvents';
 import {
   DEFAULT_WORKSPACE_COLOR,
@@ -45,10 +53,17 @@ import {
 } from '../lib/workspaceColors';
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ThemeDialog } from './ThemeDialog';
 
-type MenuName = 'app' | 'edit' | 'help' | 'workspace' | 'environment' | 'export' | null;
+type MenuName = 'app' | 'edit' | 'view' | 'help' | 'workspace' | 'environment' | 'export' | null;
 
-const PLACEHOLDER_MENUS = ['视图', '搜索', '工具', '扩展', '工作区', '高级'] as const;
+const PLACEHOLDER_MENUS = ['搜索', '工具', '扩展', '工作区', '高级'] as const;
+
+const THEME_ICONS: Record<Exclude<ThemeMode, 'custom'>, typeof Moon> = {
+  dark: Moon,
+  light: Sun,
+  sepia: FileText,
+};
 
 interface WorkspaceFormState {
   mode: 'create' | 'rename';
@@ -74,8 +89,13 @@ export function TitleBar() {
   const setActiveEnvironment = useAppStore((state) => state.setActiveEnvironment);
   const applyImport = useAppStore((state) => state.applyImport);
   const toast = useAppStore((state) => state.toast);
+  const theme = useAppStore((state) => state.theme);
+  const setThemeMode = useAppStore((state) => state.setThemeMode);
+  const splitEditor = useAppStore((state) => state.splitEditor);
+  const mergeEditors = useAppStore((state) => state.mergeEditors);
 
   const [menu, setMenu] = useState<MenuName>(null);
+  const [customThemeOpen, setCustomThemeOpen] = useState(false);
   const [workspaceForm, setWorkspaceForm] = useState<WorkspaceFormState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -92,8 +112,9 @@ export function TitleBar() {
   }, [menu]);
 
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
-  const activeRequest = workspace?.activeTabId ? workspace.requests[workspace.activeTabId] : undefined;
-  const activeRequestId = workspace?.activeTabId ?? null;
+  const activeRequestId = focusedRequestId(workspace);
+  const activeRequest = activeRequestId ? workspace?.requests[activeRequestId] : undefined;
+  const splitPane = workspace?.splitPane ?? null;
   const requestCount = workspace ? Object.keys(workspace.requests).length : 0;
 
   const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -292,6 +313,127 @@ export function TitleBar() {
                   <ClipboardPaste size={13} />
                   <span className="flex-1">粘贴</span>
                   <span className="dropdown-shortcut">Ctrl+V</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="menu-anchor">
+          <button
+            type="button"
+            className={`menubar-btn ${menu === 'view' ? 'active' : ''}`}
+            onClick={() => setMenu(menu === 'view' ? null : 'view')}
+            aria-haspopup="menu"
+            data-menu="view"
+          >
+            视图
+          </button>
+          {menu === 'view' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div className="dropdown view-menu" role="menu" aria-label="视图菜单">
+                <div className="dropdown-caption">主题</div>
+                {THEME_PRESETS.map((preset) => {
+                  const Icon = THEME_ICONS[preset.id];
+                  const selected = theme.mode === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      className={`dropdown-item theme-menu-item ${selected ? 'selected' : ''}`}
+                      data-theme-option={preset.id}
+                      onClick={() => {
+                        setThemeMode(preset.id);
+                        setMenu(null);
+                      }}
+                    >
+                      <span className="dropdown-check">{selected && <Check size={12} />}</span>
+                      <span className="theme-menu-swatches" aria-hidden="true">
+                        {preset.swatches.map((color) => (
+                          <span key={color} className="theme-menu-swatch" style={{ background: color }} />
+                        ))}
+                      </span>
+                      <Icon size={13} />
+                      <span className="flex-1">{preset.label}</span>
+                      <span className="dropdown-meta">{preset.hint}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`dropdown-item theme-menu-item ${theme.mode === 'custom' ? 'selected' : ''}`}
+                  data-theme-option="custom"
+                  onClick={() => {
+                    setThemeMode('custom');
+                    setMenu(null);
+                    setCustomThemeOpen(true);
+                  }}
+                >
+                  <span className="dropdown-check">{theme.mode === 'custom' && <Check size={12} />}</span>
+                  <span className="theme-menu-swatches" aria-hidden="true">
+                    <span className="theme-menu-swatch" style={{ background: theme.custom.background }} />
+                    <span className="theme-menu-swatch" style={{ background: theme.custom.surface }} />
+                    <span className="theme-menu-swatch" style={{ background: theme.custom.text }} />
+                    <span className="theme-menu-swatch" style={{ background: theme.custom.accent }} />
+                  </span>
+                  <Palette size={13} />
+                  <span className="flex-1">自定义主题…</span>
+                  <span className="dropdown-meta">调色板</span>
+                </button>
+                <div className="dropdown-sep" />
+                <div className="dropdown-caption">编辑器布局</div>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={splitPane?.orientation === 'horizontal'}
+                  className={`dropdown-item ${splitPane?.orientation === 'horizontal' ? 'selected' : ''}`}
+                  data-layout-option="horizontal"
+                  onClick={() => {
+                    splitEditor('horizontal');
+                    setMenu(null);
+                  }}
+                >
+                  <span className="dropdown-check">{splitPane?.orientation === 'horizontal' && <Check size={12} />}</span>
+                  <Columns2 size={13} />
+                  <span className="flex-1">左右拆分</span>
+                  <span className="dropdown-meta">{splitPane ? '调整方向' : '独立标签栏'}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={splitPane?.orientation === 'vertical'}
+                  className={`dropdown-item ${splitPane?.orientation === 'vertical' ? 'selected' : ''}`}
+                  data-layout-option="vertical"
+                  onClick={() => {
+                    splitEditor('vertical');
+                    setMenu(null);
+                  }}
+                >
+                  <span className="dropdown-check">{splitPane?.orientation === 'vertical' && <Check size={12} />}</span>
+                  <Rows2 size={13} />
+                  <span className="flex-1">上下拆分</span>
+                  <span className="dropdown-meta">{splitPane ? '调整方向' : '独立标签栏'}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-layout-option="merge"
+                  disabled={!splitPane}
+                  title={splitPane ? '将拆分窗格的标签合并回单页' : '当前没有拆分窗格'}
+                  onClick={() => {
+                    mergeEditors();
+                    setMenu(null);
+                  }}
+                >
+                  <span className="dropdown-check" />
+                  <Combine size={13} />
+                  <span className="flex-1">合并拆分</span>
+                  <span className="dropdown-meta">{splitPane ? `${splitPane.openTabs.length} 个标签` : '单页'}</span>
                 </button>
               </div>
             </>
@@ -661,6 +803,8 @@ export function TitleBar() {
           </div>
         )}
       </Modal>
+
+      <ThemeDialog open={customThemeOpen} onClose={() => setCustomThemeOpen(false)} />
 
       <ConfirmDialog
         open={confirmDelete}
