@@ -18,6 +18,10 @@ import { createFolder, createRequest, emptyAuth, emptyBody, makeKeyValue } from 
 
 import { newId, now } from './id';
 import { splitUrl, syncParamsFromUrlInput } from './request';
+import {
+  normalizeWorkspaceSettings,
+  type WorkspaceSettings,
+} from './settings';
 import { cloneRootNodes, collectTreeRequestIds } from './tree';
 import { normalizeWorkspaceColor } from './workspaceColors';
 
@@ -38,6 +42,7 @@ export interface WorkspaceExportData {
     requests: Record<string, ApiRequest>;
     environments: Environment[];
     activeEnvironmentId: string | null;
+    settings: WorkspaceSettings;
   };
 }
 
@@ -78,6 +83,7 @@ export function buildWorkspaceExport(workspace: Workspace): WorkspaceExportData 
       requests: reachableRequests(workspace.tree, workspace.requests),
       environments: workspace.environments,
       activeEnvironmentId: workspace.activeEnvironmentId,
+      settings: normalizeWorkspaceSettings(workspace.settings),
     },
   };
 }
@@ -114,6 +120,7 @@ export interface ImportedWorkspace {
   requests: Record<string, ApiRequest>;
   environments: Environment[];
   activeEnvironmentId: string | null;
+  settings: WorkspaceSettings;
 }
 
 export interface ImportedCollection {
@@ -307,6 +314,7 @@ function importWorkspaceData(raw: Record<string, unknown>): ImportedWorkspace {
     requests: collection.requests,
     environments,
     activeEnvironmentId: envIdMap.get(rawActive) ?? environments[0]?.id ?? null,
+    settings: normalizeWorkspaceSettings(raw.settings),
   };
 }
 

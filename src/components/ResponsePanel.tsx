@@ -33,7 +33,7 @@ import {
 } from '../lib/format';
 import type { EditorLanguage } from '../lib/editorExtensions';
 import { useAppStore } from '../store/useAppStore';
-import { useActiveWorkspace, useResponse } from '../store/selectors';
+import { useActiveWorkspace, useEffectiveNetwork, useResponse } from '../store/selectors';
 import { ReadonlyCode } from './CodeEditor';
 
 type ResponseTab = 'body' | 'headers' | 'code';
@@ -149,7 +149,7 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
             <span className="response-meta" title="请求耗时">
               <Clock size={11} /> {formatDuration(data.durationMs)}
             </span>
-            <span className="response-meta" title={data.truncated ? '响应超过 8 MB，已截断' : '响应体大小'}>
+            <span className="response-meta" title={data.truncated ? '响应超过最大响应大小，已截断' : '响应体大小'}>
               <Hash size={11} /> {formatBytes(data.size)}
               {data.truncated && <span className="truncate-flag">已截断</span>}
             </span>
@@ -368,12 +368,16 @@ function ResponseBodyView({
   bodyText: string;
   wordWrap: boolean;
 }) {
+  const network = useEffectiveNetwork();
+  const timeoutSeconds = Math.round(network.timeoutMs / 1000);
   if (loading) {
     return (
       <div className="response-placeholder">
         <Loader2 size={26} className="spin" />
         <div className="response-placeholder-title">正在发送请求…</div>
-        <div className="response-placeholder-desc">正在等待服务器响应（默认超时 60 秒）。</div>
+        <div className="response-placeholder-desc">
+          正在等待服务器响应（当前超时 {timeoutSeconds} 秒）。
+        </div>
       </div>
     );
   }
@@ -388,7 +392,8 @@ function ResponseBodyView({
           </div>
           <pre className="response-error-text">{error}</pre>
           <div className="response-error-hint">
-            常见原因：目标地址无法访问、DNS 解析失败、HTTPS 证书无效、请求超时（60 秒），或 URL 中仍包含未解析的 <code>{'{{变量}}'}</code>。
+            常见原因：目标地址无法访问、DNS 解析失败、HTTPS 证书无效、请求超时（{timeoutSeconds} 秒），或 URL 中仍包含未解析的{' '}
+            <code>{'{{变量}}'}</code>。
           </div>
         </div>
       </div>
@@ -423,7 +428,7 @@ function ResponseBodyView({
           <img src={src} alt="响应图片预览" className="response-image" />
           <div className="response-image-meta">
             <ImageIcon size={12} /> {data.mimeType || 'image'} · {formatBytes(base64Size(data.base64))}
-            {data.truncated && <span className="truncate-flag">已截断，仅显示前 8 MB</span>}
+            {data.truncated && <span className="truncate-flag">已截断（超过最大响应大小）</span>}
           </div>
         </div>
       </div>

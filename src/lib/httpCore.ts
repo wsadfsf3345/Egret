@@ -78,6 +78,10 @@ export async function handleHttpRequest(wire: WireRequest): Promise<WireResult> 
   const controller = new AbortController();
   let timedOut = false;
   const timeoutMs = wire.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxResponseBytes = Math.max(
+    1024,
+    Math.min(wire.maxResponseBytes ?? MAX_RESPONSE_BYTES, 64 * 1024 * 1024),
+  );
   const timeoutId = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -120,14 +124,15 @@ export async function handleHttpRequest(wire: WireRequest): Promise<WireResult> 
       method: wire.method,
       headers,
       body,
-      redirect: 'follow',
+      redirect: wire.followRedirects === false ? 'manual' : 'follow',
       signal: controller.signal,
       credentials: 'omit',
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
     });
 
-    const rawContentType = response.headers.get('content-type') ?? '';
+    const opaqueRedirect = response.type === 'opaqueredirect';
+    const rawContentType = opaqueRedirect ? '' : response.headers.get('content-type') ?? '';
     const mimeType = rawContentType.split(';')[0].trim().toLowerCase() || 'application/octet-stream';
     const charsetMatch = /charset\s*=\s*"?([^";\s]+)"?/i.exec(rawContentType);
 
@@ -142,8 +147,8 @@ export async function handleHttpRequest(wire: WireRequest): Promise<WireResult> 
         const { done, value } = await reader.read();
         if (done) break;
         if (!value || value.byteLength === 0) continue;
-        if (captured + value.byteLength > MAX_RESPONSE_BYTES) {
-          const remaining = MAX_RESPONSE_BYTES - captured;
+        if (captured + value.byteLength > maxResponseBytes) {
+          const remaining = maxResponseBytes - captured;
           if (remaining > 0) chunks.push(value.slice(0, remaining));
           captured += Math.max(remaining, 0);
           truncated = true;
@@ -162,7 +167,7 @@ export async function handleHttpRequest(wire: WireRequest): Promise<WireResult> 
     }
 
     const headersList: [string, string][] = [];
-    response.headers.forEach((value, key) => headersList.push([key, value]));
+    if (!opaqueRedirect) response.headers.forEach((value, key) => headersList.push([key, value]));
 
     let bodyKind: ResponseBodyKind = 'empty';
     let text: string | undefined;
@@ -188,8 +193,8 @@ export async function handleHttpRequest(wire: WireRequest): Promise<WireResult> 
 
     const success: WireSuccess = {
       ok: true,
-      status: response.status,
-      statusText: response.statusText,
+      status: opaqueRedirect ? 302 : response.status,
+      statusText: opaqueRedirect ? 'Redirect (not followed)' : response.statusText,
       headers: headersList,
       durationMs,
       size: bytes.byteLength,

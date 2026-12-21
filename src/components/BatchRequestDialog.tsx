@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, ListChecks, RefreshCw, Send, XCircle } from '
 import { formatBytes, formatDuration, statusTextFor } from '../lib/format';
 import { newId } from '../lib/id';
 import { prepareRequest } from '../lib/request';
+import { resolveEffectiveNetwork } from '../lib/settings';
 import { collectWorkspaceRequests, runBatchRequests, type BatchRequestResult } from '../lib/tools';
 import { sendWireRequest } from '../lib/transport';
 import type { RequestHistoryEntry } from '../types';
@@ -14,6 +15,7 @@ import { Select } from './Select';
 
 export function BatchRequestDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const workspace = useActiveWorkspace();
+  const appSettings = useAppStore((state) => state.appSettings);
   const toast = useAppStore((state) => state.toast);
   const openRequest = useAppStore((state) => state.openRequest);
   const recordHistoryEntries = useAppStore((state) => state.recordHistoryEntries);
@@ -61,11 +63,13 @@ export function BatchRequestDialog({ open, onClose }: { open: boolean; onClose: 
     setResults([]);
     setElapsedMs(null);
     setProgress({ completed: 0, total: ids.length });
+    const network = resolveEffectiveNetwork(appSettings, runWorkspace.settings);
     const startedAt = performance.now();
     try {
       const finalResults = await runBatchRequests(runWorkspace, ids, sendWireRequest, {
         concurrency,
         resolveVariables: true,
+        network,
         onProgress: (completed, total, result) => {
           setProgress({ completed, total });
           setResults((previous) => [...previous, result]);
@@ -117,7 +121,12 @@ export function BatchRequestDialog({ open, onClose }: { open: boolean; onClose: 
     const request = workspace.requests[requestId];
     if (!request) return '';
     try {
-      return prepareRequest(request, workspace, { resolveVariables: true }).request.url || '（空 URL）';
+      return (
+        prepareRequest(request, workspace, {
+          resolveVariables: true,
+          network: resolveEffectiveNetwork(appSettings, workspace.settings),
+        }).request.url || '（空 URL）'
+      );
     } catch {
       return request.url;
     }

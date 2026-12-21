@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { Feather, Settings2, X } from 'lucide-react';
+import { Feather, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { AppSettingsPanel } from './AppSettingsPanel';
 
 function AboutFolderGraphic() {
   return (
@@ -90,16 +91,6 @@ function AboutPanel() {
   );
 }
 
-function SettingsPanel() {
-  return (
-    <div className="side-empty">
-      <Settings2 size={26} strokeWidth={1.4} />
-      <div className="side-empty-title">设置暂未实现</div>
-      <div className="side-empty-desc">当前版本仅保留设置入口占位。后续版本将支持主题、编辑器与请求默认行为等配置。</div>
-    </div>
-  );
-}
-
 export function SidePanel() {
   const panel = useAppStore((state) => state.sidePanel);
   const closeSidePanel = useAppStore((state) => state.closeSidePanel);
@@ -121,18 +112,18 @@ export function SidePanel() {
 
   return (
     <aside
-      className="side-panel"
+      className={`side-panel ${panel === 'settings' ? 'side-panel-settings' : ''}`}
       role="complementary"
-      aria-label={panel === 'about' ? '关于' : '设置'}
+      aria-label={panel === 'about' ? '关于' : '应用设置'}
       data-panel={panel}
     >
       <div className="side-panel-header">
-        <span className="side-panel-title">{panel === 'about' ? '关于' : '设置'}</span>
+        <span className="side-panel-title">{panel === 'about' ? '关于' : '应用设置'}</span>
         <button type="button" className="icon-btn" onClick={closeSidePanel} title="关闭 (Esc)" aria-label="关闭侧边栏">
           <X size={14} />
         </button>
       </div>
-      <div className="side-panel-body">{panel === 'about' ? <AboutPanel /> : <SettingsPanel />}</div>
+      <div className="side-panel-body">{panel === 'about' ? <AboutPanel /> : <AppSettingsPanel />}</div>
     </aside>
   );
 }

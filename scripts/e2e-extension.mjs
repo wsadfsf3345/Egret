@@ -48,6 +48,14 @@ const server = http.createServer(async (req, res) => {
     sendJson(200, { method: req.method, url: req.url, headers: req.headers, body, echo: 'ok' });
   } else if (url.pathname === '/status/404') {
     sendJson(404, { error: 'not found' });
+  } else if (url.pathname === '/redirect') {
+    res.writeHead(302, { Location: '/todos/1' });
+    res.end();
+  } else if (url.pathname === '/slow') {
+    setTimeout(() => sendJson(200, { slow: true }), 1600);
+  } else if (url.pathname === '/large') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('x'.repeat(2 * 1024 * 1024));
   } else if (url.pathname === '/text') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('hello plain text');
@@ -188,7 +196,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.8') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.9') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -202,8 +210,16 @@ try {
     `应用菜单包含设置 / 新建请求 / 关闭请求 / 新建文件夹 / 新建标签页（${appMenuText.join(' | ')}）`,
   );
   await page.locator('.app-menu .dropdown-item', { hasText: '打开设置' }).click();
-  await page.waitForSelector('.side-panel[data-panel="settings"]');
-  check((await page.locator('.side-panel').innerText()).includes('设置暂未实现'), '应用 → 打开设置显示设置占位侧边栏');
+  await page.waitForSelector('.side-panel[data-panel="settings"] [data-settings-panel]');
+  const earlySettingsText = await page.locator('.side-panel').innerText();
+  check(
+    (await page.locator('.side-panel [data-settings-panel]').count()) === 1 &&
+      ['应用设置', '外观与主题', '网络请求', '界面字体', '代码字体', '界面字号', '编辑器字号', '默认超时时间', '自动跟随重定向', '最大响应大小'].every((label) =>
+        earlySettingsText.includes(label),
+      ),
+    '应用 → 打开设置显示应用设置侧边栏（外观 / 字体 / 字号 / 主题 / 网络）',
+  );
+  await page.screenshot({ path: join(shotsDir, '00-app-settings.png') });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
   check((await page.locator('.side-panel').count()) === 0, '按 Esc 关闭侧边栏');
@@ -1630,7 +1646,7 @@ try {
   const placeholderLabels = (await page.locator('.app-menubar .menubar-btn-placeholder').allInnerTexts())
     .map((text) => text.trim())
     .join(',');
-  check(placeholderLabels === '工作区,高级', `标题栏仅保留工作区与高级占位菜单（${placeholderLabels}）`);
+  check(placeholderLabels === '高级', `标题栏仅保留高级占位菜单（${placeholderLabels}）`);
   await page.screenshot({ path: join(shotsDir, '15-tools-menu.png') });
 
   // JSON formatter.
@@ -1875,6 +1891,296 @@ try {
   await page.locator('.extensions-dialog [data-extensions-close]').click();
   await page.waitForTimeout(150);
   check((await page.locator('.extensions-dialog').count()) === 0, '扩展弹窗可通过「知道了」按钮关闭');
+
+  /* ---------------- Application settings sidebar (v0.0.9) --------- */
+  const readAppearance = () =>
+    page.evaluate(() => {
+      const root = document.documentElement;
+      const menubar = document.querySelector('.app-menubar .menubar-btn');
+      const cmEditor = document.querySelector('.cm-editor');
+      const cmScroller = document.querySelector('.cm-editor .cm-scroller');
+      return {
+        theme: root.dataset.theme || '',
+        fontUi: root.style.getPropertyValue('--font-ui'),
+        fontMono: root.style.getPropertyValue('--font-mono'),
+        fontScale: root.style.getPropertyValue('--ui-font-scale'),
+        editorFontSizeVar: root.dataset.editorFontSize || '',
+        menubarFontSize: menubar ? getComputedStyle(menubar).fontSize : '',
+        editorFontSize: cmEditor ? getComputedStyle(cmEditor).fontSize : '',
+        scrollerFontFamily: cmScroller ? getComputedStyle(cmScroller).fontFamily : '',
+      };
+    });
+  const setRangeValue = async (locator, value) => {
+    await locator.evaluate((el, next) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(el, String(next));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+  };
+
+  await page.locator('.tree-request-row', { hasText: '创建文章' }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('tab', { name: /请求体/ }).click();
+  await page.waitForSelector('.request-tab-content .cm-editor');
+  await page.waitForTimeout(250);
+  await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
+  await page.locator('.app-menu .dropdown-item', { hasText: '打开设置' }).click();
+  await page.waitForSelector('.side-panel[data-panel="settings"] [data-settings-panel]');
+
+  await page.locator('[data-app-theme-option="sepia"]').click();
+  await page.waitForTimeout(250);
+  check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'sepia', '应用设置选择淡黄色主题立即生效');
+  await page.locator('[data-app-theme-option="dark"]').click();
+  await page.waitForTimeout(200);
+
+  await page.locator('[data-app-ui-font]').selectOption('yahei');
+  await page.locator('[data-app-mono-font]').selectOption('jetbrains');
+  await setRangeValue(page.locator('[data-app-ui-font-size]'), 14);
+  await setRangeValue(page.locator('[data-app-editor-font-size]'), 16);
+  await page.waitForTimeout(300);
+  const appearanceAfterChange = await readAppearance();
+  const fontScale = Number.parseFloat(appearanceAfterChange.fontScale);
+  check(
+    appearanceAfterChange.fontUi.includes('Microsoft YaHei UI') &&
+      appearanceAfterChange.fontMono.includes('JetBrains Mono') &&
+      Math.abs(fontScale - 14 / 12) < 0.001 &&
+      appearanceAfterChange.menubarFontSize === '14px' &&
+      appearanceAfterChange.editorFontSize === '16px' &&
+      appearanceAfterChange.scrollerFontFamily.includes('JetBrains Mono'),
+    `应用设置字体与字号立即生效（界面 ${appearanceAfterChange.menubarFontSize} / 编辑器 ${appearanceAfterChange.editorFontSize} / 缩放 ${fontScale.toFixed(3)}）`,
+  );
+
+  await page.locator('[data-app-timeout]').fill('45');
+  await page.locator('[data-app-timeout]').press('Tab');
+  await page.locator('[data-app-follow-redirects]').uncheck();
+  await page.waitForTimeout(150);
+  const effectiveOff = await page.locator('[data-app-effective-network]').innerText();
+  check(effectiveOff.includes('超时 45 秒') && effectiveOff.includes('重定向 不跟随'), '应用设置网络项实时反映到当前有效网络配置');
+  await page.locator('[data-app-follow-redirects]').check();
+  await page.locator('[data-app-max-response]').selectOption(String(1024 * 1024));
+  await page.waitForTimeout(200);
+  const effectiveOn = await page.locator('[data-app-effective-network]').innerText();
+  check(
+    effectiveOn.includes('超时 45 秒') && effectiveOn.includes('重定向 跟随') && effectiveOn.includes('最大响应 1 MB'),
+    '应用设置可调整超时、重定向与最大响应大小（1 MB）',
+  );
+  await page.screenshot({ path: join(shotsDir, '17-app-settings.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  /* ---------------- Workspace settings dialog (v0.0.9) ----------- */
+  await page.locator('.app-menubar .menubar-btn[data-menu="workspace-settings"]').click();
+  await page.waitForSelector('[data-workspace-menu]');
+  const workspaceMenuLabels = (await page.locator('[data-workspace-menu] .dropdown-item').allInnerTexts()).map((text) =>
+    text.replace(/\s+/g, ' ').trim(),
+  );
+  check(
+    ['工作区设置', '新建工作区', '重命名 / 编辑当前工作区', '复制当前工作区', '重置工作区设置', '删除当前工作区'].every((label) =>
+      workspaceMenuLabels.some((item) => item.includes(label)),
+    ),
+    `标题栏工作区菜单提供设置 / 新建 / 编辑 / 复制 / 重置 / 删除（${workspaceMenuLabels.length} 项）`,
+  );
+  check(
+    (await page.locator('[data-workspace-menu] [data-workspace-action="settings"] .dropdown-meta').innerText()).trim() === '跟随应用',
+    '初始工作区无覆盖项，显示跟随应用',
+  );
+  await page.locator('[data-workspace-action="settings"]').click();
+  await page.waitForSelector('.workspace-settings-dialog');
+  const workspaceDialogText = await page.locator('.workspace-settings-dialog').innerText();
+  check(
+    ['工作区主题', '界面字体', '代码字体', '超时时间', '重定向策略', '最大响应大小', '工作区默认请求头'].every((label) =>
+      workspaceDialogText.includes(label),
+    ),
+    '工作区设置弹窗包含主题 / 字体 / 网络默认值 / 默认请求头',
+  );
+
+  await page.locator('[data-workspace-theme]').selectOption('light');
+  await page.locator('[data-workspace-ui-font]').selectOption('pingfang');
+  await page.locator('[data-workspace-mono-font]').selectOption('fira');
+  await page.waitForTimeout(250);
+  const workspaceOverrideState = await readAppearance();
+  check(
+    workspaceOverrideState.theme === 'light' &&
+      workspaceOverrideState.fontUi.includes('PingFang SC') &&
+      workspaceOverrideState.fontMono.includes('Fira Code') &&
+      workspaceOverrideState.scrollerFontFamily.includes('Fira Code'),
+    '工作区主题与字体覆盖立即生效（白色 / 苹方 / Fira Code）',
+  );
+
+  await page.locator('[data-workspace-timeout-inherit]').uncheck();
+  await page.locator('[data-workspace-timeout]').fill('1');
+  await page.locator('[data-workspace-timeout]').press('Tab');
+  await page.locator('[data-workspace-redirect]').selectOption('manual');
+  await page.waitForTimeout(200);
+  const workspaceNetworkText = await page.locator('[data-settings-section="workspace-network"]').innerText();
+  check(
+    workspaceNetworkText.includes('当前有效：不跟随重定向') && workspaceNetworkText.includes('单次请求超时 1 秒'),
+    '工作区可覆盖超时时间与重定向策略',
+  );
+
+  await page.locator('[data-workspace-default-headers] .kv-add').click();
+  const headerRow = page.locator('[data-workspace-default-headers] .kv-row:not(.kv-head)').last();
+  await headerRow.locator('.kv-input-key').fill('X-Ws-Default');
+  await headerRow.locator('.kv-col-value input').fill('workspace-default');
+  await page.waitForTimeout(250);
+  check(
+    (await page.locator('[data-workspace-default-headers-count]').innerText()).includes('已启用 1 个默认请求头'),
+    '工作区默认请求头可添加并启用',
+  );
+  await page.screenshot({ path: join(shotsDir, '18-workspace-settings.png') });
+  await page.locator('[data-workspace-done]').click();
+  await page.waitForTimeout(200);
+
+  /* ---------------- Settings persistence across reload ----------- */
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.workbench');
+  await page.waitForTimeout(700);
+  await page.locator('.tree-request-row', { hasText: '创建文章' }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('tab', { name: /请求体/ }).click();
+  await page.waitForSelector('.request-tab-content .cm-editor');
+  await page.waitForTimeout(250);
+  const persistedAppearance = await readAppearance();
+  const persistedScale = Number.parseFloat(persistedAppearance.fontScale);
+  check(
+    persistedAppearance.theme === 'light' &&
+      persistedAppearance.fontUi.includes('PingFang SC') &&
+      persistedAppearance.fontMono.includes('Fira Code') &&
+      Math.abs(persistedScale - 14 / 12) < 0.001 &&
+      persistedAppearance.menubarFontSize === '14px' &&
+      persistedAppearance.editorFontSize === '16px',
+    `刷新后应用与工作区外观设置保持（主题 ${persistedAppearance.theme} / 界面 ${persistedAppearance.menubarFontSize} / 编辑器 ${persistedAppearance.editorFontSize}）`,
+  );
+
+  /* ---------------- Network settings in real requests ------------ */
+  await page.locator('.tree-request-row', { hasText: 'Mock 详情' }).click();
+  await page.waitForTimeout(250);
+  await urlInput.fill(`${base}/echo`);
+  await urlInput.press('Tab');
+  await page.waitForTimeout(150);
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector('.status-pill')?.textContent?.includes('200'),
+    undefined,
+    { timeout: 10000 },
+  );
+  const echoWithDefaults = [...echoRequests].reverse().find((entry) => entry.url === '/echo');
+  check(
+    echoWithDefaults?.headers?.['x-ws-default'] === 'workspace-default',
+    `工作区默认请求头随真实请求发送（x-ws-default: ${echoWithDefaults?.headers?.['x-ws-default'] ?? '缺失'}）`,
+  );
+
+  await urlInput.fill(`${base}/redirect`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector('.status-pill')?.textContent?.includes('302'),
+    undefined,
+    { timeout: 10000 },
+  );
+  const redirectHeader = (await page.locator('.response-header').innerText()).replace(/\n/g, ' ');
+  check(
+    redirectHeader.includes('302') && redirectHeader.includes('Redirect (not followed)'),
+    `工作区关闭重定向后返回 3xx 原始响应（${redirectHeader.slice(0, 60)}）`,
+  );
+
+  await urlInput.fill(`${base}/slow`);
+  await urlInput.press('Tab');
+  const slowStarted = Date.now();
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForFunction(
+    () => (document.querySelector('.response-error-text')?.textContent ?? '').includes('请求超时'),
+    undefined,
+    { timeout: 6000 },
+  );
+  const slowDuration = Date.now() - slowStarted;
+  const timeoutError = await page.locator('.response-error-text').innerText();
+  check(
+    timeoutError.includes('请求超时（1 秒）') && slowDuration >= 800 && slowDuration < 4000,
+    `工作区超时覆盖生效（${slowDuration}ms，${timeoutError.slice(0, 40)}）`,
+  );
+
+  await urlInput.fill(`${base}/large`);
+  await urlInput.press('Tab');
+  await page.getByRole('button', { name: /^发送/ }).click();
+  await page.waitForSelector('.truncate-flag', { timeout: 8000 });
+  const largeHeader = (await page.locator('.response-header').innerText()).replace(/\n/g, ' ');
+  check(
+    largeHeader.includes('已截断') && largeHeader.includes('MB'),
+    `应用最大响应大小 1 MB 限制生效并标记截断（${largeHeader.slice(0, 80)}）`,
+  );
+
+  /* ---------------- Workspace settings copy / reset -------------- */
+  await page.locator('.app-menubar .menubar-btn[data-menu="workspace-settings"]').click();
+  await page.waitForSelector('[data-workspace-menu]');
+  check(
+    (await page.locator('[data-workspace-action="settings"] .dropdown-meta').innerText()).includes('4 项覆盖'),
+    '工作区菜单显示覆盖项数量（4 项覆盖）',
+  );
+  await page.locator('[data-workspace-action="duplicate"]').click();
+  await page.waitForTimeout(400);
+  check(
+    (await page.locator('.workspace-switch .titlebar-btn-label').innerText()).includes('副本'),
+    '工作区菜单可复制当前工作区并切换',
+  );
+  await page.locator('.app-menubar .menubar-btn[data-menu="workspace-settings"]').click();
+  await page.locator('[data-workspace-action="settings"]').click();
+  await page.waitForSelector('.workspace-settings-dialog');
+  const copiedDialog = await page.locator('.workspace-settings-dialog').innerText();
+  check(
+    (await page.locator('[data-workspace-theme]').inputValue()) === 'light' &&
+      (await page.locator('[data-workspace-default-headers] .kv-row:not(.kv-head) .kv-input-key').first().inputValue()) === 'X-Ws-Default' &&
+      copiedDialog.includes('已启用 1 个默认请求头'),
+    '复制的工作区保留主题 / 网络设置与默认请求头',
+  );
+  await page.locator('[data-workspace-reset]').click();
+  await page.waitForTimeout(300);
+  check(
+    (await page.locator('[data-workspace-theme]').inputValue()) === 'inherit' &&
+      (await page.locator('[data-workspace-timeout-inherit]').isChecked()) &&
+      (await page.locator('[data-workspace-redirect]').inputValue()) === 'inherit' &&
+      (await page.locator('[data-workspace-default-headers-count]').innerText()).includes('未设置默认请求头'),
+    '工作区设置可一键恢复默认并重新继承应用设置',
+  );
+  check(
+    (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark',
+    '重置工作区设置后主题恢复跟随应用（深色）',
+  );
+  await page.locator('[data-workspace-done]').click();
+  await page.waitForTimeout(200);
+
+  /* ---------------- Reset application settings ------------------- */
+  await page.locator('.app-menubar .menubar-btn', { hasText: '应用' }).click();
+  await page.locator('.app-menu .dropdown-item', { hasText: '打开设置' }).click();
+  await page.waitForSelector('.side-panel[data-panel="settings"] [data-settings-panel]');
+  await page.locator('[data-app-reset]').click();
+  await page.waitForTimeout(350);
+  const resetAppearance = await readAppearance();
+  check(
+    resetAppearance.theme === 'dark' &&
+      resetAppearance.fontScale === '1' &&
+      resetAppearance.menubarFontSize === '12px' &&
+      resetAppearance.editorFontSizeVar === '12.5' &&
+      (await page.locator('[data-app-ui-font]').inputValue()) === 'system' &&
+      (await page.locator('[data-app-mono-font]').inputValue()) === 'cascadia' &&
+      (await page.locator('[data-app-timeout]').inputValue()) === '60' &&
+      (await page.locator('[data-app-follow-redirects]').isChecked()) &&
+      (await page.locator('[data-app-max-response]').inputValue()) === String(8 * 1024 * 1024),
+    `应用设置恢复默认（${resetAppearance.menubarFontSize} / 编辑器 ${resetAppearance.editorFontSizeVar}px / 60 秒 / 8 MB）`,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // Restore the original workspace so the final screenshot stays representative.
+  await page.locator('.workspace-switch').click();
+  await page.locator('.workspace-menu .dropdown-item', { hasText: '默认工作区' }).first().click();
+  await page.waitForTimeout(350);
+  await page.locator('.app-menubar .menubar-btn[data-menu="workspace-settings"]').click();
+  await page.locator('[data-workspace-action="reset-settings"]').click();
+  await page.waitForTimeout(250);
+  await page.locator('.tree-request-row', { hasText: 'Mock 详情' }).click();
+  await page.waitForTimeout(250);
 
   await page.screenshot({ path: join(shotsDir, '09-final.png') });
 

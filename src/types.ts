@@ -1,3 +1,5 @@
+import type { WorkspaceSettings } from './lib/settings';
+
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
 export type HttpMethod = (typeof HTTP_METHODS)[number];
 
@@ -131,6 +133,8 @@ export interface Workspace {
   splitPane: SplitPaneState | null;
   /** Pane receiving tabs opened from the explorer / keyboard shortcuts. */
   focusedPane: EditorPaneId;
+  /** Per-workspace appearance and network overrides. */
+  settings: WorkspaceSettings;
   createdAt: number;
   updatedAt: number;
 }
@@ -167,6 +171,10 @@ export interface WireRequest {
   headers: [string, string][];
   body: WireBody;
   timeoutMs?: number;
+  /** Defaults to `true` (fetch `redirect: 'follow'`). */
+  followRedirects?: boolean;
+  /** Maximum response body bytes captured before truncating. */
+  maxResponseBytes?: number;
 }
 
 export type ResponseBodyKind = 'empty' | 'text' | 'json' | 'image' | 'binary';

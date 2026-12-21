@@ -10,9 +10,14 @@ import type {
 } from '../types';
 import { contentTypeForBodyType } from './defaults';
 import { newId } from './id';
+import {
+  DEFAULT_APP_SETTINGS,
+  resolveEffectiveNetwork,
+  type NetworkSettings,
+} from './settings';
 
-export const DEFAULT_TIMEOUT_MS = 60_000;
-export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+export const DEFAULT_TIMEOUT_MS = DEFAULT_APP_SETTINGS.network.timeoutMs;
+export const MAX_RESPONSE_BYTES = DEFAULT_APP_SETTINGS.network.maxResponseBytes;
 
 export const DYNAMIC_VARIABLES: { name: string; description: string }[] = [
   { name: '$timestamp', description: '当前 Unix 时间戳（秒）' },
@@ -187,6 +192,8 @@ export interface PreparedRequest {
 export interface PrepareOptions {
   resolveVariables?: boolean;
   now?: number;
+  /** Effective network defaults (app settings merged with workspace overrides). */
+  network?: Partial<NetworkSettings>;
 }
 
 function uniquePush(target: string[], items: string[]) {
@@ -331,13 +338,27 @@ export function prepareRequest(request: ApiRequest, workspace: Workspace, option
     sendError = `${request.method} 请求不能携带请求体（浏览器 fetch 限制），请将 Body 设为“无”或改用 POST。`;
   }
 
+  // Workspace default headers have the lowest priority: explicit request
+  // headers, auth helpers and body-derived headers always win.
+  for (const header of workspace.settings?.defaultHeaders ?? []) {
+    if (!header.enabled || header.key.trim() === '') continue;
+    addHeaderIfAbsent(resolve(header.key.trim()), resolve(header.value));
+  }
+
+  const network: NetworkSettings = {
+    ...resolveEffectiveNetwork(DEFAULT_APP_SETTINGS, workspace.settings),
+    ...(options.network ?? {}),
+  };
+
   return {
     request: {
       method: request.method as HttpMethod,
       url,
       headers,
       body: wireBody,
-      timeoutMs: DEFAULT_TIMEOUT_MS,
+      timeoutMs: network.timeoutMs,
+      followRedirects: network.followRedirects,
+      maxResponseBytes: network.maxResponseBytes,
     },
     unresolved,
     sendError,

@@ -1,5 +1,6 @@
 import type { ApiRequest, HttpMethod, TreeNode, WireRequest, WireResult, Workspace } from '../types';
 import { prepareRequest } from './request';
+import type { NetworkSettings } from './settings';
 
 /* ------------------------------------------------------------------ */
 /* JSON formatting                                                     */
@@ -286,6 +287,8 @@ export interface BatchRunOptions {
   resolveVariables?: boolean;
   onProgress?: (completed: number, total: number, result: BatchRequestResult) => void;
   now?: () => number;
+  /** Effective network defaults applied to every batch request. */
+  network?: Partial<NetworkSettings>;
 }
 
 export async function runBatchRequests(
@@ -323,6 +326,7 @@ export async function runBatchRequests(
   const runOne = async (request: ApiRequest): Promise<BatchRequestResult> => {
     const prepared = prepareRequest(request, workspace, {
       resolveVariables: options.resolveVariables ?? true,
+      network: options.network,
     });
     if (prepared.sendError) {
       const ts = nowFn();

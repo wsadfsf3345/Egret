@@ -12,21 +12,28 @@ import { TitleBar } from './components/TitleBar';
 import { ToastHost } from './components/ToastHost';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { layoutStorage } from './lib/layoutStorage';
+import { applyAppearanceToDocument } from './lib/settings';
 import { applyThemeToDocument } from './lib/theme';
 import { useAppStore } from './store/useAppStore';
-import { useActiveWorkspace } from './store/selectors';
+import { useActiveWorkspace, useEffectiveTheme } from './store/selectors';
 
 export default function App() {
   const hydrated = useAppStore((state) => state.hydrated);
   const workspace = useActiveWorkspace();
-  const theme = useAppStore((state) => state.theme);
+  const appSettings = useAppStore((state) => state.appSettings);
+  const effectiveTheme = useEffectiveTheme();
   const isNarrow = useMediaQuery('(max-width: 1024px)');
   const [bootTimedOut, setBootTimedOut] = useState(false);
 
-  // Apply the persisted theme palette as CSS custom properties on <html>.
+  // Apply the effective theme palette (app theme + workspace override) on <html>.
   useEffect(() => {
-    applyThemeToDocument(theme);
-  }, [theme]);
+    applyThemeToDocument(effectiveTheme);
+  }, [effectiveTheme]);
+
+  // Apply typography (font family / font size scale) from app + workspace settings.
+  useEffect(() => {
+    applyAppearanceToDocument(appSettings, workspace?.settings);
+  }, [appSettings, workspace?.settings]);
 
   // Safety net: never leave the studio stuck on the boot screen if storage hangs.
   useEffect(() => {

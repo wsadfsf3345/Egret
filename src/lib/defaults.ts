@@ -12,6 +12,7 @@ import {
   type Workspace,
 } from '../types';
 import { newId, now } from './id';
+import { createDefaultWorkspaceSettings } from './settings';
 import { DEFAULT_WORKSPACE_COLOR, normalizeWorkspaceColor } from './workspaceColors';
 
 export function makeKeyValue(partial: Partial<KeyValueItem> = {}): KeyValueItem {
@@ -110,6 +111,7 @@ export function createWorkspace(name = '新工作区', description = '', color =
     activeTabId: null,
     splitPane: null,
     focusedPane: 'primary',
+    settings: createDefaultWorkspaceSettings(),
     createdAt: ts,
     updatedAt: ts,
   };
@@ -256,6 +258,7 @@ export function createInitialState(): { workspaces: Workspace[]; activeWorkspace
     activeTabId: getTodo.id,
     splitPane: null,
     focusedPane: 'primary',
+    settings: createDefaultWorkspaceSettings(),
     createdAt: ts,
     updatedAt: ts,
   };

@@ -103,6 +103,12 @@ describe('handleHttpRequest（后台 fetch 核心）', () => {
       } else if (req.url === '/text') {
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('你好，Egret');
+      } else if (req.url === '/redirect') {
+        res.writeHead(302, { Location: '/json' });
+        res.end();
+      } else if (req.url === '/large') {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('x'.repeat(4096));
       } else if (req.url === '/binary') {
         res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
         res.end(Buffer.from([0, 1, 2, 250, 255]));
@@ -206,6 +212,30 @@ describe('handleHttpRequest（后台 fetch 核心）', () => {
     if (missing.ok) {
       expect(missing.status).toBe(404);
       expect(JSON.parse(missing.text ?? '')).toEqual({ error: 'not found' });
+    }
+  });
+
+  it('可关闭自动跟随重定向并限制最大响应大小', async () => {
+    const followed = await handleHttpRequest(wire(`${base}/redirect`));
+    expect(followed.ok).toBe(true);
+    if (followed.ok) {
+      expect(followed.status).toBe(200);
+      expect(followed.finalUrl).toBe(`${base}/json`);
+    }
+
+    const manual = await handleHttpRequest(wire(`${base}/redirect`, { followRedirects: false }));
+    expect(manual.ok).toBe(true);
+    if (manual.ok) {
+      expect(manual.status).toBe(302);
+      expect(manual.headers).toContainEqual(['location', '/json']);
+    }
+
+    const truncated = await handleHttpRequest(wire(`${base}/large`, { maxResponseBytes: 1024 }));
+    expect(truncated.ok).toBe(true);
+    if (truncated.ok) {
+      expect(truncated.truncated).toBe(true);
+      expect(truncated.size).toBe(1024);
+      expect(truncated.text?.length).toBe(1024);
     }
   });
 

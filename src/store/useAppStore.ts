@@ -59,6 +59,19 @@ import {
   type ThemeSettings,
 } from '../lib/theme';
 import {
+  DEFAULT_APP_SETTINGS,
+  createDefaultWorkspaceSettings,
+  normalizeAppSettings,
+  normalizeWorkspaceSettings,
+  resolveEffectiveNetwork,
+  type AppSettings,
+  type AppearanceSettings,
+  type NetworkSettings,
+  type WorkspaceNetworkOverrides,
+  type WorkspaceSettings,
+  type WorkspaceThemeChoice,
+} from '../lib/settings';
+import {
   cloneRootNodes,
   cloneSubtree,
   collectRequestIds,
@@ -134,6 +147,8 @@ export interface AppState {
   dismissedHints: string[];
   /** Active theme (dark / light / sepia / custom). */
   theme: ThemeSettings;
+  /** Global application preferences: typography, theme-related and network defaults. */
+  appSettings: AppSettings;
 
   setHydrated: () => void;
 
@@ -210,6 +225,19 @@ export interface AppState {
   setThemeMode: (mode: ThemeMode) => void;
   setCustomThemeColor: (key: CustomThemeColorKey, value: string) => void;
   resetCustomTheme: () => void;
+  /* Application settings */
+  updateAppearanceSettings: (patch: Partial<AppearanceSettings>) => void;
+  updateNetworkSettings: (patch: Partial<NetworkSettings>) => void;
+  resetAppSettings: () => void;
+  /* Workspace settings */
+  updateWorkspaceSettings: (patch: {
+    theme?: WorkspaceThemeChoice;
+    uiFontId?: string | null;
+    monoFontId?: string | null;
+    network?: Partial<WorkspaceNetworkOverrides>;
+    defaultHeaders?: ApiRequest['headers'];
+  }) => void;
+  resetWorkspaceSettings: () => void;
   dismissHint: (hintKey: string, permanent?: boolean) => void;
   toast: (message: string, kind?: Toast['kind']) => void;
   removeToast: (id: string) => void;
@@ -233,6 +261,7 @@ export const useAppStore = create<AppState>()(
       sessionDismissedHints: [],
       dismissedHints: [],
       theme: DEFAULT_THEME_SETTINGS,
+      appSettings: DEFAULT_APP_SETTINGS,
 
       setHydrated: () =>
         set((draft) => {
@@ -304,6 +333,7 @@ export const useAppStore = create<AppState>()(
           activeTabId: null,
           splitPane: null,
           focusedPane: 'primary',
+          settings: normalizeWorkspaceSettings(source.settings),
           createdAt: ts,
           updatedAt: ts,
         };
@@ -765,6 +795,7 @@ export const useAppStore = create<AppState>()(
               activeTabId: firstRequest ?? null,
               splitPane: null,
               focusedPane: 'primary',
+              settings: normalizeWorkspaceSettings(data.settings),
               createdAt: ts,
               updatedAt: ts,
             };
@@ -812,7 +843,10 @@ export const useAppStore = create<AppState>()(
         const token = (sendTokens.get(requestId) ?? 0) + 1;
         sendTokens.set(requestId, token);
 
-        const prepared = prepareRequest(request, ws, { resolveVariables: true });
+        const prepared = prepareRequest(request, ws, {
+          resolveVariables: true,
+          network: resolveEffectiveNetwork(state.appSettings, ws.settings),
+        });
         if (prepared.unresolved.length > 0) {
           state.toast(`未定义变量：${prepared.unresolved.map((name) => `{{${name}}}`).join('、')}（将按原样发送）`, 'warning');
         }
@@ -971,6 +1005,9 @@ export const useAppStore = create<AppState>()(
       setThemeMode: (mode) => {
         set((draft) => {
           draft.theme.mode = mode;
+          // Choosing a theme applies to the app and returns the current workspace to inheriting it.
+          const ws = activeWorkspace(draft);
+          if (ws) ws.settings.theme = 'inherit';
         });
       },
 
@@ -979,6 +1016,8 @@ export const useAppStore = create<AppState>()(
           const fallback = DEFAULT_THEME_SETTINGS.custom[key];
           draft.theme.custom[key] = normalizeHexColor(value, fallback);
           draft.theme.mode = 'custom';
+          const ws = activeWorkspace(draft);
+          if (ws) ws.settings.theme = 'inherit';
         });
       },
 
@@ -986,6 +1025,55 @@ export const useAppStore = create<AppState>()(
         set((draft) => {
           draft.theme.custom = { ...DEFAULT_THEME_SETTINGS.custom };
           draft.theme.mode = 'custom';
+        });
+      },
+
+      updateAppearanceSettings: (patch) => {
+        set((draft) => {
+          draft.appSettings = normalizeAppSettings({
+            appearance: { ...draft.appSettings.appearance, ...patch },
+            network: draft.appSettings.network,
+          });
+        });
+      },
+
+      updateNetworkSettings: (patch) => {
+        set((draft) => {
+          draft.appSettings = normalizeAppSettings({
+            appearance: draft.appSettings.appearance,
+            network: { ...draft.appSettings.network, ...patch },
+          });
+        });
+      },
+
+      resetAppSettings: () => {
+        set((draft) => {
+          draft.appSettings = normalizeAppSettings(undefined);
+          draft.theme = normalizeThemeSettings(undefined);
+        });
+      },
+
+      updateWorkspaceSettings: (patch) => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          const current = normalizeWorkspaceSettings(ws.settings);
+          const next: WorkspaceSettings = normalizeWorkspaceSettings({
+            ...current,
+            ...patch,
+            network: { ...current.network, ...(patch.network ?? {}) },
+          });
+          ws.settings = next;
+          ws.updatedAt = now();
+        });
+      },
+
+      resetWorkspaceSettings: () => {
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          ws.settings = createDefaultWorkspaceSettings();
+          ws.updatedAt = now();
         });
       },
 
@@ -1024,10 +1112,16 @@ export const useAppStore = create<AppState>()(
         dismissedHints: state.dismissedHints,
         history: state.history,
         theme: state.theme,
+        appSettings: state.appSettings,
       }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as
-          | Partial<Pick<AppState, 'workspaces' | 'activeWorkspaceId' | 'wordWrap' | 'dismissedHints' | 'history' | 'theme'>>
+          | Partial<
+              Pick<
+                AppState,
+                'workspaces' | 'activeWorkspaceId' | 'wordWrap' | 'dismissedHints' | 'history' | 'theme' | 'appSettings'
+              >
+            >
           | undefined;
         const wordWrap = typeof persisted?.wordWrap === 'boolean' ? persisted.wordWrap : currentState.wordWrap;
         const dismissedHints = Array.isArray(persisted?.dismissedHints)
@@ -1037,16 +1131,18 @@ export const useAppStore = create<AppState>()(
           ? persisted.history.filter(isRequestHistoryEntry)
           : currentState.history;
         const theme = normalizeThemeSettings(persisted?.theme);
+        const appSettings = normalizeAppSettings(persisted?.appSettings);
         if (!Array.isArray(persisted?.workspaces) || persisted.workspaces.length === 0) {
-          return { ...currentState, wordWrap, dismissedHints, history, theme };
+          return { ...currentState, wordWrap, dismissedHints, history, theme, appSettings };
         }
-        // Backfill theme colors / split panes for data persisted by older versions and malformed imports.
+        // Backfill theme colors / split panes / settings for data persisted by older versions and malformed imports.
         const workspaces = persisted.workspaces.map((ws) => {
           const next: Workspace = {
             ...ws,
             color: normalizeWorkspaceColor(ws.color),
             splitPane: ws.splitPane ?? null,
             focusedPane: ws.focusedPane === 'split' ? 'split' : 'primary',
+            settings: normalizeWorkspaceSettings(ws.settings),
           };
           normalizePaneState(next);
           return next;
@@ -1055,7 +1151,7 @@ export const useAppStore = create<AppState>()(
           typeof persisted.activeWorkspaceId === 'string' && workspaces.some((ws) => ws.id === persisted.activeWorkspaceId)
             ? persisted.activeWorkspaceId
             : workspaces[0].id;
-        return { ...currentState, workspaces, activeWorkspaceId, wordWrap, dismissedHints, history, theme };
+        return { ...currentState, workspaces, activeWorkspaceId, wordWrap, dismissedHints, history, theme, appSettings };
       },
       onRehydrateStorage: () => (state, error) => {
         if (error) {

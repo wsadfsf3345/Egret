@@ -5,24 +5,41 @@ import { tags as t } from '@lezer/highlight';
 import { hexToRgba, type ThemePalette } from './theme';
 import { contrastTextColor } from './workspaceColors';
 
+export interface CodeMirrorThemeOptions {
+  /** CSS font-family stack for code text. */
+  fontFamily?: string;
+  /** Base editor font size in px (default 12.5). */
+  fontSize?: number;
+}
+
+const DEFAULT_MONO_STACK = "'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace";
+
 /**
  * Builds the CodeMirror theme for the active app palette (dark, light, sepia or
  * custom) so editors, response viewers and docs follow the UI theme.
  */
-export function buildEgretCodeMirrorTheme(palette: ThemePalette): Extension[] {
+export function buildEgretCodeMirrorTheme(
+  palette: ThemePalette,
+  options: CodeMirrorThemeOptions = {},
+): Extension[] {
   const dark = palette.scheme === 'dark';
   const accentText = contrastTextColor(palette.accent);
+  const fontFamily = options.fontFamily && options.fontFamily.trim() !== '' ? options.fontFamily : DEFAULT_MONO_STACK;
+  const rawSize = options.fontSize && Number.isFinite(options.fontSize) ? options.fontSize : 12.5;
+  const fontSize = Math.min(24, Math.max(10, rawSize));
+  const smallFontSize = Math.max(9, Math.round((fontSize - 1.5) * 10) / 10);
+  const bodyFontFamily = "'Segoe UI', 'Microsoft YaHei UI', sans-serif";
 
   const editorTheme = EditorView.theme(
     {
       '&': {
         color: palette.codeText,
         backgroundColor: palette.bg2,
-        fontSize: '12.5px',
+        fontSize: `${fontSize}px`,
         height: '100%',
       },
       '.cm-scroller': {
-        fontFamily: "'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace",
+        fontFamily,
         lineHeight: '1.55',
         overflow: 'auto',
       },
@@ -55,7 +72,7 @@ export function buildEgretCodeMirrorTheme(palette: ThemePalette): Extension[] {
       },
       '.cm-lineNumbers .cm-gutterElement': {
         padding: '0 8px 0 8px',
-        fontSize: '11px',
+        fontSize: `${smallFontSize}px`,
       },
       '.cm-activeLineGutter': {
         backgroundColor: palette.bg3,
@@ -89,11 +106,11 @@ export function buildEgretCodeMirrorTheme(palette: ThemePalette): Extension[] {
         color: palette.text1,
         borderRadius: '2px',
         boxShadow: `0 6px 18px ${palette.shadowSoft}`,
-        fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
-        fontSize: '12px',
+        fontFamily,
+        fontSize: `${Math.max(10, fontSize - 0.5)}px`,
       },
       '.cm-tooltip.cm-tooltip-autocomplete > ul': {
-        fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
+        fontFamily,
         maxHeight: '220px',
         minWidth: '240px',
       },
@@ -106,13 +123,13 @@ export function buildEgretCodeMirrorTheme(palette: ThemePalette): Extension[] {
         color: accentText,
       },
       '.cm-completionLabel': {
-        fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
+        fontFamily,
       },
       '.cm-completionDetail': {
         color: palette.text3,
         fontStyle: 'normal',
         marginLeft: '14px',
-        fontSize: '11px',
+        fontSize: `${Math.max(9.5, fontSize - 1.5)}px`,
       },
       '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail': {
         color: accentText,
@@ -128,8 +145,8 @@ export function buildEgretCodeMirrorTheme(palette: ThemePalette): Extension[] {
       },
       '.cm-diagnostic': {
         padding: '4px 8px',
-        fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
-        fontSize: '11.5px',
+        fontFamily,
+        fontSize: `${Math.max(10, fontSize - 1)}px`,
       },
       '.cm-diagnostic-error': {
         borderLeft: `3px solid ${palette.red}`,
@@ -153,20 +170,20 @@ export function buildEgretCodeMirrorTheme(palette: ThemePalette): Extension[] {
       },
       '.cm-panel.cm-search': {
         padding: '4px 8px',
-        fontFamily: "'Segoe UI', 'Microsoft YaHei UI', sans-serif",
-        fontSize: '12px',
+        fontFamily: bodyFontFamily,
+        fontSize: `${fontSize}px`,
       },
       '.cm-panel.cm-search input, .cm-panel.cm-search button': {
         backgroundColor: palette.bg1,
         color: palette.text1,
         border: `1px solid ${palette.borderStrong}`,
         borderRadius: '2px',
-        fontSize: '12px',
+        fontSize: `${fontSize}px`,
         padding: '2px 6px',
       },
       '.cm-panel.cm-search label': {
         color: palette.text3,
-        fontSize: '11.5px',
+        fontSize: `${Math.max(10, fontSize - 0.5)}px`,
       },
       '.cm-searchMatch': {
         backgroundColor: palette.yellowSoft,

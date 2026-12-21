@@ -38,7 +38,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
-import { useActiveWorkspace } from '../store/selectors';
+import { useActiveWorkspace, useEffectiveTheme } from '../store/selectors';
 import { downloadJson, safeFilename } from '../lib/download';
 import { buildRequestExport, buildWorkspaceExport, parseImportText } from '../lib/importExport';
 import {
@@ -66,11 +66,23 @@ import { RegexToolDialog } from './RegexToolDialog';
 import { AlarmDialog } from './AlarmDialog';
 import { BatchRequestDialog } from './BatchRequestDialog';
 import { ExtensionsDialog } from './ExtensionsDialog';
+import { WorkspaceSettingsDialog } from './WorkspaceSettingsDialog';
 
-type MenuName = 'app' | 'edit' | 'view' | 'search' | 'tools' | 'help' | 'workspace' | 'environment' | 'export' | null;
+type MenuName =
+  | 'app'
+  | 'edit'
+  | 'view'
+  | 'search'
+  | 'tools'
+  | 'help'
+  | 'workspace'
+  | 'workspaceSettings'
+  | 'environment'
+  | 'export'
+  | null;
 type ToolDialogId = 'json' | 'regex' | 'alarm' | 'batch';
 
-const PLACEHOLDER_MENUS = ['工作区', '高级'] as const;
+const PLACEHOLDER_MENUS = ['高级'] as const;
 
 const THEME_ICONS: Record<Exclude<ThemeMode, 'custom'>, typeof Moon> = {
   dark: Moon,
@@ -102,16 +114,18 @@ export function TitleBar() {
   const setActiveEnvironment = useAppStore((state) => state.setActiveEnvironment);
   const applyImport = useAppStore((state) => state.applyImport);
   const toast = useAppStore((state) => state.toast);
-  const theme = useAppStore((state) => state.theme);
+  const theme = useEffectiveTheme();
   const setThemeMode = useAppStore((state) => state.setThemeMode);
   const splitEditor = useAppStore((state) => state.splitEditor);
   const mergeEditors = useAppStore((state) => state.mergeEditors);
+  const resetWorkspaceSettings = useAppStore((state) => state.resetWorkspaceSettings);
 
   const [menu, setMenu] = useState<MenuName>(null);
   const [customThemeOpen, setCustomThemeOpen] = useState(false);
   const [searchDialog, setSearchDialog] = useState<{ mode: SearchDialogMode } | null>(null);
   const [toolDialog, setToolDialog] = useState<ToolDialogId | null>(null);
   const [extensionsOpen, setExtensionsOpen] = useState(false);
+  const [workspaceSettingsOpen, setWorkspaceSettingsOpen] = useState(false);
   const [workspaceForm, setWorkspaceForm] = useState<WorkspaceFormState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -129,7 +143,7 @@ export function TitleBar() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (toolDialog !== null || extensionsOpen) return;
+      if (toolDialog !== null || extensionsOpen || workspaceSettingsOpen) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || !event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (key !== 'f' && key !== 'h') return;
@@ -139,13 +153,23 @@ export function TitleBar() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [toolDialog, extensionsOpen]);
+  }, [toolDialog, extensionsOpen, workspaceSettingsOpen]);
 
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
   const activeRequestId = focusedRequestId(workspace);
   const activeRequest = activeRequestId ? workspace?.requests[activeRequestId] : undefined;
   const splitPane = workspace?.splitPane ?? null;
   const requestCount = workspace ? Object.keys(workspace.requests).length : 0;
+  const workspaceOverrides = workspace?.settings
+    ? [
+        workspace.settings.theme !== 'inherit',
+        workspace.settings.uiFontId !== null || workspace.settings.monoFontId !== null,
+        workspace.settings.network.timeoutMs !== null ||
+          workspace.settings.network.followRedirects !== null ||
+          workspace.settings.network.maxResponseBytes !== null,
+        workspace.settings.defaultHeaders.some((header) => header.enabled && header.key.trim() !== ''),
+      ].filter(Boolean).length
+    : 0;
 
   const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -631,6 +655,126 @@ export function TitleBar() {
           扩展
         </button>
 
+        <div className="menu-anchor">
+          <button
+            type="button"
+            className={`menubar-btn ${menu === 'workspaceSettings' ? 'active' : ''}`}
+            onClick={() => setMenu(menu === 'workspaceSettings' ? null : 'workspaceSettings')}
+            aria-haspopup="menu"
+            data-menu="workspace-settings"
+          >
+            工作区
+          </button>
+          {menu === 'workspaceSettings' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div
+                className="dropdown workspace-settings-menu"
+                role="menu"
+                aria-label="工作区菜单"
+                data-workspace-menu
+              >
+                <div className="dropdown-caption">
+                  当前工作区：{workspace?.name ?? '未选择'}
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-workspace-action="settings"
+                  onClick={() => {
+                    setMenu(null);
+                    setWorkspaceSettingsOpen(true);
+                  }}
+                >
+                  <Settings2 size={13} />
+                  <span className="flex-1">工作区设置…</span>
+                  <span className="dropdown-meta">{workspaceOverrides > 0 ? `${workspaceOverrides} 项覆盖` : '跟随应用'}</span>
+                </button>
+                <div className="dropdown-sep" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-workspace-action="new"
+                  onClick={() => {
+                    setMenu(null);
+                    setWorkspaceForm({ mode: 'create', name: '', description: '', color: DEFAULT_WORKSPACE_COLOR });
+                  }}
+                >
+                  <Plus size={13} />
+                  <span className="flex-1">新建工作区…</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-workspace-action="edit"
+                  onClick={() => {
+                    setMenu(null);
+                    setWorkspaceForm({
+                      mode: 'rename',
+                      name: workspace?.name ?? '',
+                      description: workspace?.description ?? '',
+                      color: normalizeWorkspaceColor(workspace?.color),
+                    });
+                  }}
+                >
+                  <Pencil size={13} />
+                  <span className="flex-1">重命名 / 编辑当前工作区…</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-workspace-action="duplicate"
+                  onClick={() => {
+                    const id = duplicateWorkspace(activeWorkspaceId);
+                    setMenu(null);
+                    if (id) toast('已复制当前工作区（含工作区设置）', 'success');
+                  }}
+                >
+                  <Copy size={13} />
+                  <span className="flex-1">复制当前工作区</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-workspace-action="reset-settings"
+                  onClick={() => {
+                    resetWorkspaceSettings();
+                    setMenu(null);
+                    toast('已恢复当前工作区的默认设置', 'success');
+                  }}
+                >
+                  <Undo2 size={13} />
+                  <span className="flex-1">重置工作区设置</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item danger"
+                  data-workspace-action="delete"
+                  disabled={workspaces.length <= 1}
+                  title={workspaces.length <= 1 ? '至少保留一个工作区' : undefined}
+                  onClick={() => {
+                    setMenu(null);
+                    setConfirmDelete(true);
+                  }}
+                >
+                  <Trash2 size={13} />
+                  <span className="flex-1">删除当前工作区</span>
+                </button>
+                <div className="dropdown-sep" />
+                <div className="workspace-settings-menu-hint">
+                  工作区可单独设置主题、界面 / 代码字体、网络默认值与默认请求头，未覆盖项跟随「应用 → 打开设置…」。
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
         {PLACEHOLDER_MENUS.map((label) => (
           <button
             key={label}
@@ -1008,6 +1152,7 @@ export function TitleBar() {
       <AlarmDialog open={toolDialog === 'alarm'} onClose={() => setToolDialog(null)} />
       <BatchRequestDialog open={toolDialog === 'batch'} onClose={() => setToolDialog(null)} />
       <ExtensionsDialog open={extensionsOpen} onClose={() => setExtensionsOpen(false)} />
+      <WorkspaceSettingsDialog open={workspaceSettingsOpen} onClose={() => setWorkspaceSettingsOpen(false)} />
 
       <ConfirmDialog
         open={confirmDelete}
