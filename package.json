@@ -1,6 +1,6 @@
 {
   "name": "egret-api-studio",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "description": "Egret API Studio — 硬核 IDE 风格的浏览器 API 调试扩展",
   "type": "module",

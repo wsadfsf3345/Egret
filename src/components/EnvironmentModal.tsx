@@ -55,17 +55,11 @@ export function EnvironmentModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, requestedEnvId, workspace?.id]);
 
-  // Keep selection valid when environments are added/removed.
-  useEffect(() => {
-    if (!open || !workspace) return;
-    if (selectedId && workspace.environments.some((env) => env.id === selectedId)) return;
-    setSelectedId(workspace.environments[0]?.id ?? null);
-  }, [open, workspace, selectedId]);
-
-  const env = useMemo(
-    () => (workspace && selectedId ? workspace.environments.find((item) => item.id === selectedId) ?? null : null),
-    [workspace, selectedId],
-  );
+  const env = useMemo(() => {
+    if (!workspace) return null;
+    const selected = selectedId ? workspace.environments.find((item) => item.id === selectedId) : undefined;
+    return selected ?? workspace.environments[0] ?? null;
+  }, [workspace, selectedId]);
 
   if (!workspace) return null;
 

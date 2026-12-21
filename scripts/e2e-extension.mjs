@@ -188,7 +188,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.6') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.7') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -1105,6 +1105,234 @@ try {
   await page.locator('.sidebar-view-menu .dropdown-item', { hasText: '资源管理器' }).click();
   await page.waitForTimeout(200);
   check((await page.locator('.panel-explorer .panel-title').innerText()).trim() === '资源管理器', '历史视图可切回资源管理器');
+
+  /* ---------------- Search & replace ----------------------------- */
+  // Give one request a distinctive Bearer token so search/replace can cover auth fields.
+  await page.locator('.tree-request-row', { hasText: '创建文章' }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('tab', { name: /认证/ }).click();
+  await page.waitForTimeout(150);
+  await page.locator('.auth-type-row button', { hasText: 'Bearer Token' }).click();
+  await page.waitForTimeout(150);
+  const authTokenInput = page.locator('.auth-panel input.text-input').first();
+  await authTokenInput.fill('e2e-auth-token-777');
+  await page.waitForTimeout(200);
+
+  await page.locator('.app-menubar .menubar-btn', { hasText: '搜索' }).click();
+  await page.waitForSelector('.search-menu');
+  const searchMenuText = (await page.locator('.search-menu .dropdown-item').allInnerTexts()).map((text) =>
+    text.replace(/\s+/g, ' ').trim(),
+  );
+  check(
+    searchMenuText.length === 2 &&
+      searchMenuText.some((text) => text.includes('搜索请求')) &&
+      searchMenuText.some((text) => text.includes('搜索并替换')),
+    `搜索菜单提供搜索请求与搜索并替换入口（${searchMenuText.join(' | ')}）`,
+  );
+  await page.locator('.search-menu .dropdown-item', { hasText: '搜索请求' }).click();
+  await page.waitForSelector('.search-dialog');
+  await page.waitForTimeout(200);
+  const searchInput = page.locator('.search-dialog [data-search-input]');
+  const searchFieldChips = await page.locator('.search-scope-chips .search-chip').count();
+  const timeOptions = await page.locator('select[data-search-time] option').allInnerTexts();
+  const methodOptions = await page.locator('select[data-search-method] option').allInnerTexts();
+  check(
+    searchFieldChips === 8 &&
+      timeOptions.join(',') === '全部时间,最近 24 小时,最近 7 天,最近 30 天' &&
+      methodOptions.length === 8 &&
+      (await page.locator('.search-mode-tab').count()) === 2,
+    `搜索弹窗提供 8 类搜索范围、时间范围（${timeOptions.join(' / ')}）与方法筛选`,
+  );
+
+  await searchInput.fill('e2e-auth-token-777');
+  await page.waitForTimeout(250);
+  const tokenHit = page.locator('.search-hit').first();
+  check(
+    (await page.locator('.search-hit').count()) === 1 &&
+      (await tokenHit.getAttribute('data-field')) === 'auth' &&
+      (await tokenHit.innerText()).includes('认证 · Bearer Token') &&
+      (await tokenHit.locator('mark').innerText()) === 'e2e-auth-token-777' &&
+      (await tokenHit.innerText()).includes('创建文章'),
+    '搜索可命中请求认证页面的 Bearer Token 并高亮匹配片段',
+  );
+
+  // Field scope filter: excluding auth drops the token hit.
+  await page.locator('.search-scope-chips [data-search-field="auth"]').click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.search-hit').count()) === 0 &&
+      (await page.locator('.search-empty').innerText()).includes('没有找到'),
+    '取消勾选认证搜索范围后不再命中 Bearer Token',
+  );
+  await page.locator('.search-scope-chips [data-search-field="auth"]').click();
+  await page.waitForTimeout(150);
+
+  // Body search + method filter + time filter.
+  await searchInput.fill('Egret');
+  await page.waitForTimeout(250);
+  const egretHits = await page.locator('.search-hit').evaluateAll((els) =>
+    els.map((el) => ({ field: el.getAttribute('data-field'), text: el.textContent || '' })),
+  );
+  check(
+    egretHits.length === 2 &&
+      egretHits.every((hit) => hit.field === 'body' && hit.text.includes('Egret')),
+    `可同时搜索多个请求的请求体内容（命中 ${egretHits.length} 条）`,
+  );
+  await page.locator('select[data-search-method]').selectOption('POST');
+  await page.waitForTimeout(250);
+  check(
+    (await page.locator('.search-hit').count()) === 1 &&
+      (await page.locator('.search-hit').innerText()).includes('创建文章'),
+    '按 HTTP 方法 POST 筛选仅保留 POST 请求',
+  );
+  await page.locator('select[data-search-time]').selectOption('week');
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.search-hit').count()) === 1 &&
+      (await page.locator('.search-hit').innerText()).includes('创建文章'),
+    '按最近 7 天时间范围筛选保留近期修改的请求',
+  );
+  await page.locator('.search-dialog .search-link-btn', { hasText: '重置筛选' }).click();
+  await page.waitForTimeout(200);
+
+  // Case sensitivity + regex.
+  await searchInput.fill('egret');
+  await page.waitForTimeout(200);
+  const insensitiveHits = await page.locator('.search-hit').count();
+  await page.locator('input[data-search-case]').check();
+  await page.waitForTimeout(200);
+  const sensitiveHit = page.locator('.search-hit').first();
+  const sensitiveCount = await page.locator('.search-hit').count();
+  check(
+    insensitiveHits === 2 &&
+      sensitiveCount === 1 &&
+      (await sensitiveHit.innerText()).includes('更新用户信息') &&
+      (await sensitiveHit.locator('mark').innerText()) === 'egret',
+    `区分大小写开关生效（不区分 ${insensitiveHits} 条 / 区分 ${sensitiveCount} 条）`,
+  );
+  await page.locator('input[data-search-case]').uncheck();
+  await searchInput.fill('compact.*API');
+  await page.locator('input[data-search-regex]').check();
+  await page.waitForTimeout(250);
+  check(
+    (await page.locator('.search-hit').count()) === 1 &&
+      (await page.locator('.search-hit mark').innerText()).includes('compact') &&
+      (await page.locator('.search-hit').innerText()).includes('创建文章'),
+    '正则搜索模式可跨文本匹配请求体片段',
+  );
+  await page.locator('input[data-search-regex]').uncheck();
+  await page.waitForTimeout(200);
+
+  // Opening an auth result closes the dialog and switches to the auth tab.
+  await searchInput.fill('e2e-auth-token-777');
+  await page.waitForTimeout(250);
+  await page.locator('.search-hit').first().click();
+  await page.waitForTimeout(350);
+  check(
+    (await page.locator('.search-dialog').count()) === 0 &&
+      (await page.locator('.editor-tab.active').getAttribute('title'))?.includes('创建文章') &&
+      (await page.locator('.request-tabs .request-tab.active').innerText()).includes('认证') &&
+      (await authTokenInput.inputValue()) === 'e2e-auth-token-777',
+    '点击认证搜索结果打开对应请求并定位到认证标签',
+  );
+
+  // Ctrl+Shift+H opens replace mode and replaces the auth token.
+  await page.keyboard.press('Control+Shift+H');
+  await page.waitForSelector('.search-dialog');
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.search-mode-tab.active').getAttribute('data-mode')) === 'replace' &&
+      (await page.locator('.search-target-chips .search-chip').count()) === 8 &&
+      (await page.locator('[data-search-replace-run]').count()) === 1,
+    'Ctrl+Shift+H 打开搜索并替换模式并提供 8 类替换范围',
+  );
+  const replaceSearchInput = page.locator('.search-dialog [data-search-input]');
+  const replaceInput = page.locator('.search-dialog [data-search-replace-input]');
+  await replaceSearchInput.fill('e2e-auth-token-777');
+  await replaceInput.fill('e2e-replaced-token-900');
+  await page.waitForTimeout(300);
+  const replaceRunButton = page.locator('[data-search-replace-run]');
+  check(
+    (await replaceRunButton.innerText()).includes('1 处') &&
+      (await page.locator('.search-replace-hint').innerText()).includes('将替换 1 处'),
+    '替换前预览显示命中数量（1 处）',
+  );
+  await page.screenshot({ path: join(shotsDir, '14-search-replace.png') });
+  await replaceRunButton.click();
+  await page.waitForTimeout(350);
+  const replaceToast = await page.locator('.toast-host').innerText().catch(() => '');
+  check(
+    replaceToast.includes('已替换 1 处') &&
+      (await page.locator('.search-hit').count()) === 0 &&
+      (await page.locator('[data-search-summary]').innerText()).includes('找到 0 个结果'),
+    `全部替换后提示替换数量并刷新结果（${replaceToast.replace(/\n/g, ' ').slice(0, 40)}）`,
+  );
+  await replaceSearchInput.fill('e2e-replaced-token-900');
+  await page.waitForTimeout(250);
+  check(
+    (await page.locator('.search-hit').count()) === 1 &&
+      (await page.locator('.search-hit').getAttribute('data-field')) === 'auth' &&
+      (await page.locator('.search-hit mark').innerText()) === 'e2e-replaced-token-900',
+    '替换后的 Bearer Token 可被再次搜索命中',
+  );
+  await page.locator('.search-dialog .modal-footer .btn', { hasText: '关闭' }).click();
+  await page.waitForTimeout(250);
+  check(
+    (await authTokenInput.inputValue()) === 'e2e-replaced-token-900',
+    '替换认证 Token 后请求编辑器认证字段实时更新',
+  );
+
+  // Replace an environment variable value and open the environment from the result.
+  await page.locator('.app-menubar .menubar-btn', { hasText: '搜索' }).click();
+  await page.locator('.search-menu .dropdown-item', { hasText: '搜索并替换' }).click();
+  await page.waitForSelector('.search-dialog');
+  await page.waitForTimeout(200);
+  const envSearchInput = page.locator('.search-dialog [data-search-input]');
+  const envReplaceInput = page.locator('.search-dialog [data-search-replace-input]');
+  await envSearchInput.fill('top-secret-token');
+  await envReplaceInput.fill('e2e-var-token-555');
+  await page.waitForTimeout(300);
+  const envTokenHit = page.locator('.search-hit').first();
+  check(
+    (await page.locator('.search-hit').count()) === 1 &&
+      (await envTokenHit.getAttribute('data-kind')) === 'environment' &&
+      (await envTokenHit.innerText()).includes('Mock 环境') &&
+      (await envTokenHit.innerText()).includes('环境变量值 · apiToken') &&
+      (await page.locator('[data-search-replace-run]').innerText()).includes('1 处'),
+    '搜索可命中环境变量值并纳入替换预览',
+  );
+  await page.locator('[data-search-replace-run]').click();
+  await page.waitForTimeout(350);
+  check(
+    (await page.locator('.toast-host').innerText().catch(() => '')).includes('已替换 1 处') &&
+      (await page.locator('.search-hit').count()) === 0,
+    '替换环境变量值后提示成功',
+  );
+  await envSearchInput.fill('e2e-var-token-555');
+  await page.waitForTimeout(250);
+  check(
+    (await page.locator('.search-hit').count()) === 1 &&
+      (await page.locator('.search-hit').getAttribute('data-kind')) === 'environment' &&
+      (await page.locator('.search-hit mark').innerText()) === 'e2e-var-token-555',
+    '替换后的环境变量值可被搜索命中',
+  );
+  await page.locator('.search-hit').first().click();
+  await page.waitForSelector('.env-modal');
+  await page.waitForTimeout(250);
+  const replacedEnvRows = await page.locator('.env-modal .env-row').evaluateAll((rows) =>
+    rows.map((row) => ({
+      key: row.querySelector('.env-col-key input')?.value ?? '',
+      value: row.querySelector('.env-col-value input.kv-input')?.value ?? '',
+    })),
+  );
+  check(
+    (await page.locator('.search-dialog').count()) === 0 &&
+      (await page.locator('.env-name-input').inputValue()) === 'Mock 环境' &&
+      replacedEnvRows.some((row) => row.key === 'apiToken' && row.value === 'e2e-var-token-555'),
+    '点击环境变量搜索结果打开环境变量弹窗并显示替换后的值',
+  );
+  await page.locator('.env-modal .modal-footer button', { hasText: '完成' }).click();
+  await page.waitForTimeout(250);
 
   /* ---------------- Export / import legacy ----------------------- */
   // Trigger workspace export download via UI and verify valid JSON file.

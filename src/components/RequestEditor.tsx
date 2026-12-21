@@ -5,6 +5,7 @@ import { HTTP_METHODS, type ApiRequest, type HttpMethod, type KeyValueItem } fro
 import { curlGenerator } from '../lib/codegen';
 import { copyText, formatClock } from '../lib/format';
 import { buildRequestUrl } from '../lib/request';
+import { FOCUS_REQUEST_SECTION_EVENT, type RequestEditorSection } from '../lib/uiEvents';
 import { useAppStore } from '../store/useAppStore';
 import { useActiveWorkspace, useResponse } from '../store/selectors';
 import { AuthTab } from './AuthTab';
@@ -71,6 +72,16 @@ export function RequestEditor({
     if (editingUrlRef.current || !request) return;
     setUrlDraft(buildRequestUrl(request.url, request.params));
   }, [request?.url, request?.params]);
+
+  useEffect(() => {
+    const onFocusSection = (event: Event) => {
+      const detail = (event as CustomEvent<{ requestId: string; section: RequestEditorSection }>).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      setActiveTab(detail.section);
+    };
+    window.addEventListener(FOCUS_REQUEST_SECTION_EVENT, onFocusSection);
+    return () => window.removeEventListener(FOCUS_REQUEST_SECTION_EVENT, onFocusSection);
+  }, [requestId]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

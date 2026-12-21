@@ -23,7 +23,9 @@ import {
   Pencil,
   Plus,
   Redo2,
+  Replace,
   Rows2,
+  Search,
   Settings2,
   SquarePlus,
   Sun,
@@ -54,10 +56,11 @@ import {
 import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ThemeDialog } from './ThemeDialog';
+import { SearchDialog, type SearchDialogMode } from './SearchDialog';
 
-type MenuName = 'app' | 'edit' | 'view' | 'help' | 'workspace' | 'environment' | 'export' | null;
+type MenuName = 'app' | 'edit' | 'view' | 'search' | 'help' | 'workspace' | 'environment' | 'export' | null;
 
-const PLACEHOLDER_MENUS = ['搜索', '工具', '扩展', '工作区', '高级'] as const;
+const PLACEHOLDER_MENUS = ['工具', '扩展', '工作区', '高级'] as const;
 
 const THEME_ICONS: Record<Exclude<ThemeMode, 'custom'>, typeof Moon> = {
   dark: Moon,
@@ -96,6 +99,7 @@ export function TitleBar() {
 
   const [menu, setMenu] = useState<MenuName>(null);
   const [customThemeOpen, setCustomThemeOpen] = useState(false);
+  const [searchDialog, setSearchDialog] = useState<{ mode: SearchDialogMode } | null>(null);
   const [workspaceForm, setWorkspaceForm] = useState<WorkspaceFormState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -110,6 +114,19 @@ export function TitleBar() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [menu]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || !event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'f' && key !== 'h') return;
+      event.preventDefault();
+      setMenu(null);
+      setSearchDialog({ mode: key === 'h' ? 'replace' : 'search' });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
   const activeRequestId = focusedRequestId(workspace);
@@ -435,6 +452,58 @@ export function TitleBar() {
                   <span className="flex-1">合并拆分</span>
                   <span className="dropdown-meta">{splitPane ? `${splitPane.openTabs.length} 个标签` : '单页'}</span>
                 </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="menu-anchor">
+          <button
+            type="button"
+            className={`menubar-btn ${menu === 'search' ? 'active' : ''}`}
+            onClick={() => setMenu(menu === 'search' ? null : 'search')}
+            aria-haspopup="menu"
+            data-menu="search"
+          >
+            搜索
+          </button>
+          {menu === 'search' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div className="dropdown search-menu" role="menu" aria-label="搜索菜单">
+                <div className="dropdown-caption">当前工作区</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-search-action="search"
+                  onClick={() => {
+                    setMenu(null);
+                    setSearchDialog({ mode: 'search' });
+                  }}
+                >
+                  <Search size={13} />
+                  <span className="flex-1">搜索请求…</span>
+                  <span className="dropdown-shortcut">Ctrl+Shift+F</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-search-action="replace"
+                  onClick={() => {
+                    setMenu(null);
+                    setSearchDialog({ mode: 'replace' });
+                  }}
+                >
+                  <Replace size={13} />
+                  <span className="flex-1">搜索并替换…</span>
+                  <span className="dropdown-shortcut">Ctrl+Shift+H</span>
+                </button>
+                <div className="dropdown-sep" />
+                <div className="search-menu-hint">
+                  搜索请求标题、URL、参数、请求头、认证 Token 与环境变量，并支持批量替换
+                </div>
               </div>
             </>
           )}
@@ -805,6 +874,12 @@ export function TitleBar() {
       </Modal>
 
       <ThemeDialog open={customThemeOpen} onClose={() => setCustomThemeOpen(false)} />
+
+      <SearchDialog
+        open={searchDialog !== null}
+        initialMode={searchDialog?.mode ?? 'search'}
+        onClose={() => setSearchDialog(null)}
+      />
 
       <ConfirmDialog
         open={confirmDelete}

@@ -32,6 +32,11 @@ import {
 import { newId, now } from '../lib/id';
 import { type ImportedCollection, type ImportedWorkspace, type ParsedImport } from '../lib/importExport';
 import { prepareRequest, syncParamsFromUrlInput } from '../lib/request';
+import {
+  replaceInWorkspace,
+  type ReplaceOptions,
+  type ReplaceSummary,
+} from '../lib/search';
 import { appStorage } from '../lib/storage';
 import { sendWireRequest } from '../lib/transport';
 import { replaceVariableReferencesInWorkspace } from '../lib/variableRename';
@@ -181,6 +186,8 @@ export interface AppState {
   setEnvVariables: (envId: string, variables: EnvVariable[]) => void;
   /** Replaces every `{{oldName}}` reference across the active workspace. Returns the replaced count. */
   replaceVariableReferences: (oldName: string, newName: string) => number;
+  /** Runs a search & replace across the active workspace (requests and environment variables). */
+  applySearchReplace: (options: ReplaceOptions) => ReplaceSummary;
 
   /* Import */
   applyImport: (parsed: ParsedImport) => string;
@@ -719,6 +726,16 @@ export const useAppStore = create<AppState>()(
           count = replaceVariableReferencesInWorkspace(ws, oldName, newName, now());
         });
         return count;
+      },
+
+      applySearchReplace: (options) => {
+        let summary: ReplaceSummary = { occurrences: 0, requests: 0, environments: 0 };
+        set((draft) => {
+          const ws = activeWorkspace(draft);
+          if (!ws) return;
+          summary = replaceInWorkspace(ws, options, now());
+        });
+        return summary;
       },
 
       /* ---------------------------- Import -------------------------- */
