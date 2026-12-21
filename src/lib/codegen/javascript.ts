@@ -1,6 +1,7 @@
 import type { CodeGenerator } from './types';
 import {
   followsRedirects,
+  hasCustomTimeout,
   jsString,
   resolveVisibleRequest,
   timeoutMsOf,
@@ -59,8 +60,8 @@ const jsFetchGenerator: CodeGenerator = {
     lines.push(`  method: ${jsString(wire.method)},`);
     lines.push('  headers,');
     if (body.kind !== 'none') lines.push('  body,');
-    lines.push(`  redirect: ${jsString(followsRedirects(wire) ? 'follow' : 'manual')},`);
-    lines.push(`  signal: AbortSignal.timeout(${timeoutMsOf(wire)}),`);
+    if (!followsRedirects(wire)) lines.push('  redirect: "manual",');
+    if (hasCustomTimeout(wire)) lines.push(`  signal: AbortSignal.timeout(${timeoutMsOf(wire)}),`);
     lines.push('});');
     return lines.join('\n');
   },
@@ -88,7 +89,7 @@ const jsAxiosGenerator: CodeGenerator = {
       lines.push(`  auth: { username: ${jsString(basicAuth.username)}, password: ${jsString(basicAuth.password)} },`);
     }
     if (body.kind !== 'none') lines.push('  data: body,');
-    lines.push(`  timeout: ${timeoutMsOf(wire)},`);
+    if (hasCustomTimeout(wire)) lines.push(`  timeout: ${timeoutMsOf(wire)},`);
     lines.push('  validateStatus: () => true,');
     lines.push('});');
     return lines.join('\n');
@@ -120,7 +121,7 @@ const jsJqueryGenerator: CodeGenerator = {
       lines.push('  processData: false,');
     }
     lines.push('  dataType: "text",');
-    lines.push(`  timeout: ${timeoutMsOf(wire)},`);
+    if (hasCustomTimeout(wire)) lines.push(`  timeout: ${timeoutMsOf(wire)},`);
     lines.push('};', '');
     lines.push('const response = await $.ajax(settings);');
     return lines.join('\n');

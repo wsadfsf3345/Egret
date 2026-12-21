@@ -196,7 +196,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.9-snippet.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.9-network.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -882,18 +882,18 @@ try {
 
   const multiCodegenChecks = [
     { group: 'c', generator: '', id: 'c-libcurl', tokens: ['curl_easy_setopt(curl, CURLOPT_URL', `${base}/todos/1`, 'CURLOPT_CUSTOMREQUEST, "GET"'] },
-    { group: 'node', generator: 'node-fetch', id: 'node-fetch', tokens: ['await fetch(', `${base}/todos/1`, 'AbortSignal.timeout'] },
-    { group: 'node', generator: 'node-axios', id: 'node-axios', tokens: ['axios.request({', `url: "${base}/todos/1"`] },
-    { group: 'node', generator: 'node-http', id: 'node-http', tokens: [`const response = await send("${base}/todos/1", "GET")`] },
-    { group: 'java', generator: 'java-httpclient', id: 'java-httpclient', tokens: ['HttpClient.newBuilder()', `URI.create("${base}/todos/1")`] },
-    { group: 'java', generator: 'java-okhttp', id: 'java-okhttp', tokens: ['OkHttpClient', `.url("${base}/todos/1")`] },
-    { group: 'java', generator: 'java-apache', id: 'java-apache', tokens: ['HttpClients.custom()', `new HttpUriRequestBase("GET", URI.create("${base}/todos/1"))`] },
-    { group: 'javascript', generator: 'js-fetch', id: 'js-fetch', tokens: ['const response = await fetch(', `await fetch("${base}/todos/1"`, 'AbortSignal.timeout'] },
-    { group: 'javascript', generator: 'js-axios', id: 'js-axios', tokens: ['axios.request({', `url: "${base}/todos/1"`] },
-    { group: 'javascript', generator: 'js-jquery', id: 'js-jquery', tokens: ['$.ajax(settings)', `url: "${base}/todos/1"`] },
-    { group: 'python', generator: 'python-requests', id: 'python-requests', tokens: ['requests.request(', `"${base}/todos/1"`, 'allow_redirects=True'] },
-    { group: 'python', generator: 'python-httpx', id: 'python-httpx', tokens: ['httpx.Client(', `"${base}/todos/1"`] },
-    { group: 'python', generator: 'python-urllib', id: 'python-urllib', tokens: ['urllib.request.Request(url', `urllib.request.urlopen(request, timeout=60)`] },
+    { group: 'node', generator: 'node-fetch', id: 'node-fetch', tokens: ['await fetch(', `${base}/todos/1`, 'method: "GET"'], absent: ['AbortSignal.timeout', 'redirect:'] },
+    { group: 'node', generator: 'node-axios', id: 'node-axios', tokens: ['axios.request({', `url: "${base}/todos/1"`], absent: ['timeout: 60000'] },
+    { group: 'node', generator: 'node-http', id: 'node-http', tokens: [`const response = await send("${base}/todos/1", "GET")`], absent: ['timeout: 60000'] },
+    { group: 'java', generator: 'java-httpclient', id: 'java-httpclient', tokens: ['HttpClient.newBuilder()', `URI.create("${base}/todos/1")`], absent: ['connectTimeout', '.timeout(Duration'] },
+    { group: 'java', generator: 'java-okhttp', id: 'java-okhttp', tokens: ['OkHttpClient client = new OkHttpClient();', `.url("${base}/todos/1")`], absent: ['connectTimeout', 'readTimeout', 'callTimeout'] },
+    { group: 'java', generator: 'java-apache', id: 'java-apache', tokens: ['HttpClients.createDefault()', `new HttpUriRequestBase("GET", URI.create("${base}/todos/1"))`], absent: ['setResponseTimeout', 'setConnectionRequestTimeout'] },
+    { group: 'javascript', generator: 'js-fetch', id: 'js-fetch', tokens: ['const response = await fetch(', `await fetch("${base}/todos/1"`, 'headers,'], absent: ['AbortSignal.timeout', 'redirect:'] },
+    { group: 'javascript', generator: 'js-axios', id: 'js-axios', tokens: ['axios.request({', `url: "${base}/todos/1"`], absent: ['timeout: 60000'] },
+    { group: 'javascript', generator: 'js-jquery', id: 'js-jquery', tokens: ['$.ajax(settings)', `url: "${base}/todos/1"`], absent: ['timeout: 60000'] },
+    { group: 'python', generator: 'python-requests', id: 'python-requests', tokens: ['requests.request(', `"${base}/todos/1"`], absent: ['timeout=60', 'allow_redirects=True'] },
+    { group: 'python', generator: 'python-httpx', id: 'python-httpx', tokens: ['httpx.Client(follow_redirects=True)', `"${base}/todos/1"`], absent: ['timeout=60'] },
+    { group: 'python', generator: 'python-urllib', id: 'python-urllib', tokens: ['urllib.request.Request(url', `urllib.request.urlopen(request)`], absent: ['timeout=60'] },
   ];
   const failedCodegen = [];
   for (const item of multiCodegenChecks) {
@@ -904,12 +904,14 @@ try {
     await page.waitForTimeout(120);
     const activeId = await page.locator('.codegen-pane').getAttribute('data-codegen-id');
     const text = await page.locator('.codegen-pane').innerText();
-    if (activeId !== item.id || item.tokens.some((token) => !text.includes(token))) failedCodegen.push(item.id);
+    const missing = item.tokens.some((token) => !text.includes(token));
+    const leaked = (item.absent ?? []).some((token) => text.includes(token));
+    if (activeId !== item.id || missing || leaked) failedCodegen.push(item.id);
     if (item.id === 'python-requests') {
       await page.screenshot({ path: join(shotsDir, '06-codegen-python.png') });
     }
   }
-  check(failedCodegen.length === 0, `生成代码支持 C / Node.js / Java / JavaScript / Python 常用库（${multiCodegenChecks.length} 个生成器）`);
+  check(failedCodegen.length === 0, `生成代码支持 C / Node.js / Java / JavaScript / Python 常用库（${multiCodegenChecks.length} 个生成器），默认网络设置下省略超时配置`);
   await page.locator('.codegen-toolbar [data-codegen-group-select]').selectOption('curl');
   await page.waitForTimeout(120);
 

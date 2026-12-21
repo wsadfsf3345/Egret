@@ -1,4 +1,5 @@
 import type { ApiRequest, Workspace } from '../../types';
+import type { NetworkSettings } from '../settings';
 
 export type CodegenGroupId = 'curl' | 'c' | 'node' | 'java' | 'javascript' | 'python';
 
@@ -15,6 +16,8 @@ export interface CodegenContext {
    * variable to configure. Used for Markdown docs which are meant to be shared.
    */
   maskSecrets?: boolean;
+  /** Effective network settings (app settings merged with workspace overrides). */
+  network?: Partial<NetworkSettings>;
 }
 
 export interface CodeGenerator {

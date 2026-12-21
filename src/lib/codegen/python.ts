@@ -1,6 +1,7 @@
 import type { CodeGenerator } from './types';
 import {
   followsRedirects,
+  hasCustomTimeout,
   pythonString,
   resolveVisibleRequest,
   timeoutSecondsOf,
@@ -71,8 +72,8 @@ const pythonRequestsGenerator: CodeGenerator = {
     if (authLines.length > 0) lines.push('    auth=auth,');
     if (body.kind === 'text' || body.kind === 'binary') lines.push('    data=data,');
     if (body.kind === 'formdata') lines.push('    files=files,');
-    lines.push(`    timeout=${timeoutSecondsOf(wire)},`);
-    lines.push(`    allow_redirects=${followsRedirects(wire) ? 'True' : 'False'},`);
+    if (hasCustomTimeout(wire)) lines.push(`    timeout=${timeoutSecondsOf(wire)},`);
+    if (!followsRedirects(wire)) lines.push('    allow_redirects=False,');
     lines.push(')');
     return lines.join('\n');
   },
@@ -112,7 +113,10 @@ const pythonHttpxGenerator: CodeGenerator = {
       lines.push(']');
     }
 
-    lines.push('', `with httpx.Client(timeout=${timeoutSecondsOf(wire)}, follow_redirects=${followsRedirects(wire) ? 'True' : 'False'}) as client:`);
+    const clientArgs: string[] = [];
+    if (hasCustomTimeout(wire)) clientArgs.push(`timeout=${timeoutSecondsOf(wire)}`);
+    if (followsRedirects(wire)) clientArgs.push('follow_redirects=True');
+    lines.push('', `with httpx.Client(${clientArgs.join(', ')}) as client:`);
     lines.push('    response = client.request(');
     lines.push(`        ${pythonString(wire.method)},`);
     lines.push('        url,');
@@ -185,7 +189,8 @@ const pythonUrllibGenerator: CodeGenerator = {
     const dataArg = body.kind === 'none' ? '' : ', data=data';
     lines.push(`request = urllib.request.Request(url${dataArg}, headers=headers, method=${pythonString(wire.method)})`);
     const openCall = followsRedirects(wire) ? 'urllib.request.urlopen' : 'opener.open';
-    lines.push(`with ${openCall}(request, timeout=${timeoutSecondsOf(wire)}) as response:`);
+    const timeoutArg = hasCustomTimeout(wire) ? `, timeout=${timeoutSecondsOf(wire)}` : '';
+    lines.push(`with ${openCall}(request${timeoutArg}) as response:`);
     lines.push('    response_body = response.read().decode("utf-8", errors="replace")');
     return lines.join('\n');
   },

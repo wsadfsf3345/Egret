@@ -114,13 +114,11 @@ describe('GET 请求与变量解析', () => {
         'CURLOPT_URL, "https://api.example.com/todos/1"',
         'CURLOPT_CUSTOMREQUEST, "GET"',
         'curl_slist_append(headers, "Accept: application/json")',
-        'CURLOPT_TIMEOUT_MS, 60000L',
       ],
       'node-fetch': [
         'await fetch("https://api.example.com/todos/1"',
         'method: "GET"',
         '"Accept": "application/json"',
-        'AbortSignal.timeout(60000)',
       ],
       'node-axios': ['axios.request({', 'url: "https://api.example.com/todos/1"', 'validateStatus: () => true'],
       'node-http': ['const response = await send("https://api.example.com/todos/1", "GET")'],
@@ -141,11 +139,11 @@ describe('GET 请求与变量解析', () => {
       'js-fetch': ['await fetch("https://api.example.com/todos/1"', 'method: "GET"', 'const response = await fetch'],
       'js-axios': ['axios.request({', 'url: "https://api.example.com/todos/1"'],
       'js-jquery': ['$.ajax(settings)', 'url: "https://api.example.com/todos/1"', 'method: "GET"'],
-      'python-requests': ['requests.request(', '"GET"', '"https://api.example.com/todos/1"', 'timeout=60'],
-      'python-httpx': ['httpx.Client(timeout=60, follow_redirects=True)', 'client.request('],
+      'python-requests': ['requests.request(', '"GET"', '"https://api.example.com/todos/1"'],
+      'python-httpx': ['httpx.Client(follow_redirects=True)', 'client.request('],
       'python-urllib': [
         'urllib.request.Request(url, headers=headers, method="GET")',
-        'urllib.request.urlopen(request, timeout=60)',
+        'urllib.request.urlopen(request)',
       ],
     };
     for (const generator of codeGenerators) {
@@ -217,7 +215,7 @@ describe('JSON 请求体与认证头', () => {
         '"Authorization": "Bearer secret-token"',
         'const body = "{\\"a\\":1,\\"text\\":\\"你好\\"}";',
       ],
-      'node-axios': ['method: "POST"', 'data: "{\\"a\\":1,\\"text\\":\\"你好\\"}"', 'timeout: 60000'],
+      'node-axios': ['method: "POST"', 'data: "{\\"a\\":1,\\"text\\":\\"你好\\"}"'],
       'node-http': ['"Authorization": "Bearer secret-token"', 'const body = "{\\"a\\":1,\\"text\\":\\"你好\\"}"', ', body)'],
       'java-httpclient': [
         '.method("POST", HttpRequest.BodyPublishers.ofString("{'
@@ -238,7 +236,6 @@ describe('JSON 请求体与认证头', () => {
       'python-requests': [
         '"Authorization": "Bearer secret-token"',
         'data = "{\\"a\\":1,\\"text\\":\\"你好\\"}"',
-        'allow_redirects=True',
       ],
       'python-httpx': ['"Authorization": "Bearer secret-token"', 'content = "{\\"a\\":1,\\"text\\":\\"你好\\"}"'],
       'python-urllib': [
@@ -439,6 +436,77 @@ describe('请求体编码与网络配置', () => {
     expect(code).toContain('"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"');
   });
 
+  it('应用默认网络设置下省略超时与默认重定向配置', () => {
+    const req = request();
+    const expectations: Record<string, string[]> = {
+      'c-libcurl': ['CURLOPT_FOLLOWLOCATION, 1L'],
+      'node-fetch': ['const headers = {', 'const response = await fetch('],
+      'node-axios': ['axios.request({'],
+      'node-http': ['function send(target, method, payload) {'],
+      'java-httpclient': ['HttpClient client = HttpClient.newBuilder()', '.followRedirects(HttpClient.Redirect.NORMAL)'],
+      'java-okhttp': ['OkHttpClient client = new OkHttpClient();'],
+      'java-apache': ['CloseableHttpClient client = HttpClients.createDefault();'],
+      'js-fetch': ['const response = await fetch('],
+      'js-axios': ['axios.request({'],
+      'js-jquery': ['const settings = {'],
+      'python-requests': ['requests.request('],
+      'python-httpx': ['with httpx.Client(follow_redirects=True) as client:'],
+      'python-urllib': ['with urllib.request.urlopen(request) as response:'],
+    };
+    const forbidden: Record<string, RegExp> = {
+      'c-libcurl': /CURLOPT_TIMEOUT_MS/,
+      'node-fetch': /AbortSignal\.timeout|redirect:/,
+      'node-axios': /timeout:|maxRedirects:/,
+      'node-http': /timeout:|followRedirects|const options = \{/,
+      'java-httpclient': /connectTimeout|\.timeout\(Duration/,
+      'java-okhttp': /connectTimeout|readTimeout|callTimeout|followRedirects/,
+      'java-apache': /setConnectionRequestTimeout|setResponseTimeout|setRedirectsEnabled/,
+      'js-fetch': /AbortSignal\.timeout|redirect:/,
+      'js-axios': /timeout:/,
+      'js-jquery': /timeout:/,
+      'python-requests': /timeout=|allow_redirects=/,
+      'python-httpx': /timeout=/,
+      'python-urllib': /timeout=|class NoRedirect/,
+    };
+    for (const generator of codeGenerators) {
+      if (generator.id === 'curl') continue;
+      const code = generate(generator, req);
+      for (const token of expectations[generator.id]) {
+        expect(code, `${generator.id} 应包含 ${token}`).toContain(token);
+      }
+      expect(code, `${generator.id} 不应包含默认超时/重定向配置`).not.toMatch(forbidden[generator.id]);
+      expect(code, `${generator.id} 应省略 timeout: 60000`).not.toContain('60000');
+      expect(code, `${generator.id} 应省略 timeout=60`).not.toContain('timeout=60');
+    }
+  });
+
+  it('自定义应用网络设置时生成显式超时与重定向配置', () => {
+    const req = request();
+    const customNetwork = { timeoutMs: 1500, followRedirects: false, maxResponseBytes: 8 * 1024 * 1024 };
+    const expectations: Record<string, string[]> = {
+      'c-libcurl': ['CURLOPT_TIMEOUT_MS, 1500L'],
+      'node-fetch': ['redirect: "manual",', 'signal: AbortSignal.timeout(1500),'],
+      'node-axios': ['timeout: 1500,', 'maxRedirects: 0,'],
+      'node-http': ['timeout: 1500,'],
+      'java-httpclient': ['.connectTimeout(Duration.ofMillis(1500))', '.timeout(Duration.ofMillis(1500))'],
+      'java-okhttp': ['.connectTimeout(1500, TimeUnit.MILLISECONDS)', '.followRedirects(false)'],
+      'java-apache': ['.setResponseTimeout(Timeout.ofMilliseconds(1500))', '.setRedirectsEnabled(false)'],
+      'js-fetch': ['redirect: "manual",', 'signal: AbortSignal.timeout(1500),'],
+      'js-axios': ['timeout: 1500,'],
+      'js-jquery': ['timeout: 1500,'],
+      'python-requests': ['timeout=1.5,', 'allow_redirects=False,'],
+      'python-httpx': ['with httpx.Client(timeout=1.5) as client:'],
+      'python-urllib': ['opener.open(request, timeout=1.5)'],
+    };
+    for (const generator of codeGenerators) {
+      if (generator.id === 'curl') continue;
+      const code = generator.generate({ request: req, workspace: ws, resolveVariables: true, network: customNetwork });
+      for (const token of expectations[generator.id]) {
+        expect(code, `${generator.id} 应包含 ${token}`).toContain(token);
+      }
+    }
+  });
+
   it('工作区网络设置影响超时与重定向策略', () => {
     const custom: Workspace = {
       ...ws,
@@ -457,7 +525,7 @@ describe('请求体编码与网络配置', () => {
     expect(js).toContain('AbortSignal.timeout(1500)');
     const java = byId('java-httpclient').generate({ request: req, workspace: custom, resolveVariables: true });
     expect(java).toContain('Duration.ofMillis(1500)');
-    expect(java).toContain('HttpClient.Redirect.NEVER');
+    expect(java).not.toContain('HttpClient.Redirect');
     const axios = byId('node-axios').generate({ request: req, workspace: custom, resolveVariables: true });
     expect(axios).toContain('maxRedirects: 0');
     expect(axios).toContain('timeout: 1500');

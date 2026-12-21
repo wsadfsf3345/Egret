@@ -1,5 +1,12 @@
 import type { CodeGenerator } from './types';
-import { followsRedirects, jsString, resolveVisibleRequest, timeoutMsOf, type VisibleRequest } from './shared';
+import {
+  followsRedirects,
+  hasCustomTimeout,
+  jsString,
+  resolveVisibleRequest,
+  timeoutMsOf,
+  type VisibleRequest,
+} from './shared';
 
 interface BasicAuth {
   username: string;
@@ -57,8 +64,8 @@ const nodeFetchGenerator: CodeGenerator = {
     lines.push(`  method: ${jsString(wire.method)},`);
     lines.push('  headers,');
     if (body.kind !== 'none') lines.push('  body,');
-    lines.push(`  redirect: ${jsString(followsRedirects(wire) ? 'follow' : 'manual')},`);
-    lines.push(`  signal: AbortSignal.timeout(${timeoutMsOf(wire)}),`);
+    if (!followsRedirects(wire)) lines.push('  redirect: "manual",');
+    if (hasCustomTimeout(wire)) lines.push(`  signal: AbortSignal.timeout(${timeoutMsOf(wire)}),`);
     lines.push('});');
     return lines.join('\n');
   },
@@ -104,7 +111,7 @@ const nodeAxiosGenerator: CodeGenerator = {
     if (body.kind === 'text') lines.push(`  data: ${jsString(body.text)},`);
     else if (body.kind === 'formdata') lines.push('  data: form,');
     else if (body.kind === 'binary') lines.push(`  data: readFileSync(${jsString(body.fileName || 'file')}),`);
-    lines.push(`  timeout: ${timeoutMsOf(wire)},`);
+    if (hasCustomTimeout(wire)) lines.push(`  timeout: ${timeoutMsOf(wire)},`);
     if (!followsRedirects(wire)) lines.push('  maxRedirects: 0,');
     lines.push('  validateStatus: () => true,');
     lines.push('});');
@@ -154,33 +161,36 @@ const nodeHttpGenerator: CodeGenerator = {
       lines.push('');
     }
 
-    lines.push('const options = {');
-    lines.push(`  timeout: ${timeoutMsOf(wire)},`);
-    if (basicAuth) {
-      lines.push(`  auth: ${jsString(`${basicAuth.username}:${basicAuth.password}`)},`);
+    const optionLines: string[] = [];
+    if (hasCustomTimeout(wire)) optionLines.push(`  timeout: ${timeoutMsOf(wire)},`);
+    if (basicAuth) optionLines.push(`  auth: ${jsString(`${basicAuth.username}:${basicAuth.password}`)},`);
+    if (optionLines.length > 0) {
+      lines.push('const options = {', ...optionLines, '};');
     }
-    lines.push('};');
-    lines.push(`const followRedirects = ${followsRedirects(wire) ? 'true' : 'false'};`, '');
+    const optionsSpread = optionLines.length > 0 ? '...options, ' : '';
+    lines.push('');
     lines.push('function send(target, method, payload) {');
     lines.push('  return new Promise((resolve, reject) => {');
     lines.push('    const url = new URL(target);');
     lines.push('    const client = url.protocol === "http:" ? http : https;');
     lines.push('    const requestHeaders = { ...headers };');
     lines.push('    if (payload !== undefined) requestHeaders["Content-Length"] = Buffer.byteLength(payload);');
-    lines.push('    const req = client.request(url, { ...options, method, headers: requestHeaders }, (res) => {');
+    lines.push(`    const req = client.request(url, { ${optionsSpread}method, headers: requestHeaders }, (res) => {`);
     lines.push('      const status = res.statusCode ?? 0;');
-    lines.push('      if (followRedirects && [301, 302, 303, 307, 308].includes(status) && res.headers.location) {');
-    lines.push('        res.resume();');
-    lines.push('        const nextUrl = new URL(res.headers.location, url).toString();');
-    lines.push('        const switchToGet = status === 303 || ((status === 301 || status === 302) && method !== "GET" && method !== "HEAD");');
-    lines.push('        resolve(send(nextUrl, switchToGet ? "GET" : method, switchToGet ? undefined : payload));');
-    lines.push('        return;');
-    lines.push('      }');
+    if (followsRedirects(wire)) {
+      lines.push('      if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {');
+      lines.push('        res.resume();');
+      lines.push('        const nextUrl = new URL(res.headers.location, url).toString();');
+      lines.push('        const switchToGet = status === 303 || ((status === 301 || status === 302) && method !== "GET" && method !== "HEAD");');
+      lines.push('        resolve(send(nextUrl, switchToGet ? "GET" : method, switchToGet ? undefined : payload));');
+      lines.push('        return;');
+      lines.push('      }');
+    }
     lines.push('      const responseChunks = [];');
     lines.push('      res.on("data", (chunk) => responseChunks.push(chunk));');
     lines.push('      res.on("end", () => resolve({ status, text: Buffer.concat(responseChunks).toString("utf8") }));');
     lines.push('    });');
-    lines.push('    req.on("timeout", () => req.destroy(new Error("请求超时")));');
+    if (hasCustomTimeout(wire)) lines.push('    req.on("timeout", () => req.destroy(new Error("请求超时")));');
     lines.push('    req.on("error", reject);');
     lines.push('    if (payload !== undefined) req.write(payload);');
     lines.push('    req.end();');

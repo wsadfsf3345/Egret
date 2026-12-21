@@ -3,6 +3,18 @@
 本项目的版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)（`主版本.次版本.修订号`），
 Git 标签格式为 `v主版本.次版本.修订号`（例如 `v0.0.1`）。
 
+## 0.0.9-network.1 - 2026-12-21
+
+默认网络设置下精简生成代码。
+
+### 变更
+
+- **默认设置省略冗余网络参数**：当超时、重定向策略处于应用默认设置（60 秒、跟随重定向）时，代码片段不再输出 `connectTimeout` / `readTimeout` / `callTimeout` / `AbortSignal.timeout` / `timeout` / `CURLOPT_TIMEOUT_MS` / `allow_redirects` 等显式配置，交由各语言库默认行为处理。例如 OkHttp 默认仅生成 `OkHttpClient client = new OkHttpClient();`，Java HttpClient 默认仅保留 `HttpClient.newBuilder()` 所需的重定向配置，Apache HttpClient 默认使用 `HttpClients.createDefault()`。
+- **自定义设置自动写入**：当应用设置或工作区覆盖将超时、重定向调整为非默认值时，所有生成器自动写入对应的超时与重定向参数，保持与真实请求一致。
+- **应用设置贯通代码生成**：`CodegenContext` 新增可选 `network` 字段，响应区生成代码时传入 `useEffectiveNetwork()` 的有效网络配置；缺少时回退到应用默认值合并工作区覆盖。
+- 新增默认网络设置省略与自定义网络设置输出单元测试，并同步更新端到端检查、README 与生成代码底部说明。
+- 版本号更新为 `0.0.9-network.1`；`manifest.json` 使用递增的 Chrome 兼容数字版本 `0.0.9.4`。
+
 ## 0.0.9-snippet.1 - 2026-12-21
 
 生成代码改为纯代码片段输出。

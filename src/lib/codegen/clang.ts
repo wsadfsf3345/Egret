@@ -1,5 +1,5 @@
 import type { CodeGenerator } from './types';
-import { cString, followsRedirects, timeoutMsOf, resolveVisibleRequest } from './shared';
+import { cString, followsRedirects, hasCustomTimeout, timeoutMsOf, resolveVisibleRequest } from './shared';
 
 export const cLibcurlGenerator: CodeGenerator = {
   id: 'c-libcurl',
@@ -23,8 +23,10 @@ export const cLibcurlGenerator: CodeGenerator = {
 
     lines.push(`curl_easy_setopt(curl, CURLOPT_URL, ${cString(wire.url)});`);
     lines.push(`curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, ${cString(wire.method)});`);
-    lines.push(`curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, ${timeoutMsOf(wire)}L);`);
-    lines.push(`curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, ${followsRedirects(wire) ? '1L' : '0L'});`);
+    if (hasCustomTimeout(wire)) {
+      lines.push(`curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, ${timeoutMsOf(wire)}L);`);
+    }
+    if (followsRedirects(wire)) lines.push('curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);');
     if (wire.method === 'HEAD') lines.push('curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);');
     if (wire.headers.length > 0) lines.push('curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);');
     if (basicAuth) {

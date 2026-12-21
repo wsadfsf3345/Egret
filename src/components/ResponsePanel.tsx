@@ -72,6 +72,7 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
   const wordWrap = useAppStore((state) => state.wordWrap);
   const toggleWordWrap = useAppStore((state) => state.toggleWordWrap);
   const request = workspace?.requests[requestId];
+  const effectiveNetwork = useEffectiveNetwork();
 
   const [tab, setTab] = useState<ResponseTab>('body');
   const [bodyView, setBodyView] = useState<BodyView>('pretty');
@@ -92,11 +93,11 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
   const generatedCode = useMemo(() => {
     if (!request || !workspace) return '';
     try {
-      return generator.generate({ request, workspace, resolveVariables });
+      return generator.generate({ request, workspace, resolveVariables, network: effectiveNetwork });
     } catch (error) {
       return `# 生成失败：${error instanceof Error ? error.message : String(error)}`;
     }
-  }, [request, workspace, generator, resolveVariables]);
+  }, [request, workspace, generator, resolveVariables, effectiveNetwork]);
 
   const groupGenerators = generatorsInGroup(generator.group);
   const generatedLanguage: EditorLanguage = generator.highlight === 'plain' ? 'text' : generator.highlight;

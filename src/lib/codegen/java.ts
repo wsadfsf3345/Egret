@@ -1,6 +1,7 @@
 import type { CodeGenerator } from './types';
 import {
   followsRedirects,
+  hasCustomTimeout,
   headerValue,
   javaString,
   quoteForHeader,
@@ -61,10 +62,14 @@ const javaHttpClientGenerator: CodeGenerator = {
     if (usesMultipart) javaMultipartBody(req, (line) => lines.push(line));
     if (usesMultipart) lines.push('');
 
-    lines.push('HttpClient client = HttpClient.newBuilder()');
-    lines.push(`    .connectTimeout(Duration.ofMillis(${timeoutMsOf(wire)}))`);
-    lines.push(`    .followRedirects(HttpClient.Redirect.${followsRedirects(wire) ? 'NORMAL' : 'NEVER'})`);
-    lines.push('    .build();', '');
+    const connectLines: string[] = [];
+    if (hasCustomTimeout(wire)) connectLines.push(`    .connectTimeout(Duration.ofMillis(${timeoutMsOf(wire)}))`);
+    if (followsRedirects(wire)) connectLines.push('    .followRedirects(HttpClient.Redirect.NORMAL)');
+    if (connectLines.length > 0) {
+      lines.push('HttpClient client = HttpClient.newBuilder()', ...connectLines, '    .build();', '');
+    } else {
+      lines.push('HttpClient client = HttpClient.newHttpClient();', '');
+    }
 
     let publisher: string;
     if (body.kind === 'none') publisher = 'HttpRequest.BodyPublishers.noBody()';
@@ -78,7 +83,7 @@ const javaHttpClientGenerator: CodeGenerator = {
 
     lines.push('HttpRequest.Builder builder = HttpRequest.newBuilder()');
     lines.push(`    .uri(URI.create(${javaString(wire.url)}))`);
-    lines.push(`    .timeout(Duration.ofMillis(${timeoutMsOf(wire)}))`);
+    if (hasCustomTimeout(wire)) lines.push(`    .timeout(Duration.ofMillis(${timeoutMsOf(wire)}))`);
     lines.push(`    .method(${javaString(wire.method)}, ${publisher});`);
     lines.push(...javaHeaders(wire, basicAuth, 'builder'));
     if (usesMultipart) {
@@ -105,12 +110,18 @@ const javaOkHttpGenerator: CodeGenerator = {
 
     const lines: string[] = [];
 
-    lines.push('OkHttpClient client = new OkHttpClient.Builder()');
-    lines.push(`    .connectTimeout(${timeoutMsOf(wire)}, TimeUnit.MILLISECONDS)`);
-    lines.push(`    .readTimeout(${timeoutMsOf(wire)}, TimeUnit.MILLISECONDS)`);
-    lines.push(`    .callTimeout(${timeoutMsOf(wire)}, TimeUnit.MILLISECONDS)`);
-    lines.push(`    .followRedirects(${followsRedirects(wire) ? 'true' : 'false'})`);
-    lines.push('    .build();', '');
+    const clientConfig: string[] = [];
+    if (hasCustomTimeout(wire)) {
+      clientConfig.push(`    .connectTimeout(${timeoutMsOf(wire)}, TimeUnit.MILLISECONDS)`);
+      clientConfig.push(`    .readTimeout(${timeoutMsOf(wire)}, TimeUnit.MILLISECONDS)`);
+      clientConfig.push(`    .callTimeout(${timeoutMsOf(wire)}, TimeUnit.MILLISECONDS)`);
+    }
+    if (!followsRedirects(wire)) clientConfig.push('    .followRedirects(false)');
+    if (clientConfig.length > 0) {
+      lines.push('OkHttpClient client = new OkHttpClient.Builder()', ...clientConfig, '    .build();', '');
+    } else {
+      lines.push('OkHttpClient client = new OkHttpClient();', '');
+    }
 
     let bodyVar = 'null';
     if (body.kind === 'text') {
@@ -173,13 +184,21 @@ const javaApacheGenerator: CodeGenerator = {
     const contentType = headerValue(wire, 'Content-Type');
 
     const lines: string[] = [];
-    lines.push('CloseableHttpClient client = HttpClients.custom()');
-    lines.push('    .setDefaultRequestConfig(RequestConfig.custom()');
-    lines.push(`        .setConnectionRequestTimeout(Timeout.ofMilliseconds(${timeoutMsOf(wire)}))`);
-    lines.push(`        .setResponseTimeout(Timeout.ofMilliseconds(${timeoutMsOf(wire)}))`);
-    lines.push(`        .setRedirectsEnabled(${followsRedirects(wire) ? 'true' : 'false'})`);
-    lines.push('        .build())');
-    lines.push('    .build();', '');
+    const requestConfigLines: string[] = [];
+    if (hasCustomTimeout(wire)) {
+      requestConfigLines.push(`        .setConnectionRequestTimeout(Timeout.ofMilliseconds(${timeoutMsOf(wire)}))`);
+      requestConfigLines.push(`        .setResponseTimeout(Timeout.ofMilliseconds(${timeoutMsOf(wire)}))`);
+    }
+    if (!followsRedirects(wire)) requestConfigLines.push('        .setRedirectsEnabled(false)');
+    if (requestConfigLines.length > 0) {
+      lines.push('CloseableHttpClient client = HttpClients.custom()');
+      lines.push('    .setDefaultRequestConfig(RequestConfig.custom()');
+      lines.push(...requestConfigLines);
+      lines.push('        .build())');
+      lines.push('    .build();', '');
+    } else {
+      lines.push('CloseableHttpClient client = HttpClients.createDefault();', '');
+    }
     lines.push(`HttpUriRequestBase request = new HttpUriRequestBase(${javaString(wire.method)}, URI.create(${javaString(wire.url)}));`);
     for (const [key, value] of wire.headers) {
       lines.push(`request.setHeader(${javaString(key)}, ${javaString(value)});`);

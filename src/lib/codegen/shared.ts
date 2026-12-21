@@ -1,5 +1,6 @@
 import type { ApiRequest, WireRequest } from '../../types';
 import { prepareRequest, type PreparedRequest } from '../request';
+import { DEFAULT_APP_SETTINGS } from '../settings';
 import type { CodegenContext } from './types';
 
 const SECRET_MASK = '••••••••';
@@ -66,7 +67,10 @@ export interface VisibleRequest {
  * every generator renders the same URL, headers, auth and body as the sender.
  */
 export function resolveVisibleRequest(ctx: CodegenContext): VisibleRequest {
-  const prepared = prepareRequest(ctx.request, ctx.workspace, { resolveVariables: ctx.resolveVariables });
+  const prepared = prepareRequest(ctx.request, ctx.workspace, {
+    resolveVariables: ctx.resolveVariables,
+    network: ctx.network,
+  });
   const wire = prepared.request;
   const mask = ctx.maskSecrets === true;
   let basicAuth: VisibleRequest['basicAuth'] = null;
@@ -116,6 +120,16 @@ export function timeoutSecondsOf(wire: WireRequest): number {
 
 export function followsRedirects(wire: WireRequest): boolean {
   return wire.followRedirects !== false;
+}
+
+/** True when the effective timeout matches the application default. */
+export function hasCustomTimeout(wire: WireRequest): boolean {
+  return timeoutMsOf(wire) !== DEFAULT_APP_SETTINGS.network.timeoutMs;
+}
+
+/** True when the effective redirect policy differs from the application default. */
+export function hasCustomRedirectPolicy(wire: WireRequest): boolean {
+  return followsRedirects(wire) !== DEFAULT_APP_SETTINGS.network.followRedirects;
 }
 
 /** JSON/JS string literal (also valid as a Python string literal for common input). */
