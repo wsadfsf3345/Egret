@@ -1,9 +1,9 @@
 # Egret API Studio
 
-当前版本：`v0.0.9-storage.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
+当前版本：`v0.0.9-codegen.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
 
 硬核 IDE 风格的浏览器 API 调试扩展（Chrome / Edge，Manifest V3）。  
-在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与等效 cURL 命令。
+在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与多语言等效代码。
 
 > 所有工作区、环境变量和请求数据只保存在本机浏览器存储中，不经过任何第三方服务器。
 
@@ -55,8 +55,10 @@
   - 接受键补全时自动补全 `": ` 并处理自动闭合的引号；支持 `Ctrl + Space` 手动触发
   - JSON 语法错误行内诊断、一键格式化、合法性状态提示
 - **生成等效代码**：
-  - 与真实发送共用 `prepareRequest` 逻辑（变量解析、认证、Content-Type 自动补全），保证 cURL 命令与实际请求一致
-  - 支持解析/保留环境变量切换；可切换生成器、复制代码
+  - 与真实发送共用 `prepareRequest` 逻辑（变量解析、认证、Content-Type 自动补全、超时与重定向策略），保证生成代码与实际请求一致
+  - 支持 **cURL**、**C**（libcurl）、**Node.js**（原生 fetch / Axios / 原生 http/https）、**Java**（JDK 11+ HttpClient / OkHttp / Apache HttpClient）、**JavaScript**（fetch / Axios / jQuery）、**Python**（requests / httpx / urllib.request）
+  - 覆盖全部 HTTP 方法与 JSON / XML / 文本 / form-urlencoded / form-data（含文件字段）/ 二进制请求体，以及 Bearer / Basic / API Key 认证
+  - 支持解析/保留环境变量、通过「语言」与「常用库」下拉选择器切换生成器、复制代码，以及 shell / JavaScript / C / Java / Python 语法高亮
   - 基于 `CodeGenerator` 注册表，新语言生成器可直接插拔（见下文）
 - **API 文档生成**：
   - 根据工作区、文件夹或单个请求生成 Markdown 文档；包含目录、接口地址、说明、Query/Headers 表格、请求体、认证摘要、cURL 示例、环境变量附录
@@ -180,7 +182,7 @@ npm run icons   # scripts/generate-icons.mjs 使用 sharp 从矢量源生成 16/
 ### 标签页溢出与响应工具栏
 
 - 打开的请求标签超出标签栏可用宽度时，右侧出现 `>>` 溢出按钮并显示隐藏数量；点击后在弹窗列表中展示当前无法完整显示的标签页，可点击切换（自动滚动到可视区域）或关闭，按 `Esc` 或点击外部关闭弹窗。
-- 响应区第一行仅保留「响应体 / 响应头 / 生成代码」页签；响应体的自动换行、美化/原始、HTML 预览/源码以及复制/下载位于第二行独立工具栏中，生成代码页签则在代码面板工具栏中提供语言、变量解析与自动换行操作。
+- 响应区第一行仅保留「响应体 / 响应头 / 生成代码」页签；响应体的自动换行、美化/原始、HTML 预览/源码以及复制/下载位于第二行独立工具栏中，生成代码页签则在代码面板工具栏中提供语言、常用库、变量解析与自动换行操作。
 - 请求标题栏「更新于」右侧的箭头用于关闭或重新打开响应面板：收起后请求编辑区占满宽度并隐藏分隔条，再点一次恢复此前面板尺寸与内容。
 
 ### 工作区与请求
@@ -208,7 +210,7 @@ npm run icons   # scripts/generate-icons.mjs 使用 sharp 从矢量源生成 16/
 ### 认证
 
 - 认证助手生成的头/参数**不会覆盖**你在请求头或参数表中手动填写的同名项（例如显式 `Authorization` 头优先）。
-- Basic Auth 在发送时按 UTF-8 进行 Base64 编码；在未解析变量的 cURL 中以 `--user 'user:pass'` 形式保留。
+- Basic Auth 在发送时按 UTF-8 进行 Base64 编码；在未解析变量的 cURL 中以 `--user 'user:pass'` 形式保留，其他生成器分别使用各自库的 Basic Auth 配置（如 Axios `auth`、OkHttp `Credentials.basic`、requests `auth` 元组）或在运行时进行 Base64 编码。
 
 ### JSON 补全
 
@@ -253,8 +255,16 @@ Egret/
 │  ├─ main.tsx / App.tsx     # 入口、启动等待、三栏布局与弹窗挂载
 │  ├─ types.ts               # 领域模型（Workspace / Folder / ApiRequest / Environment / Wire*）
 │  ├─ lib/
-│  │  ├─ request.ts          # URL/参数同步、变量替换、prepareRequest（发送与 cURL 共用）
-│  │  ├─ codegen/index.ts    # CodeGenerator 接口、cURL 生成器与注册表
+│  │  ├─ request.ts          # URL/参数同步、变量替换、prepareRequest（发送与代码生成共用）
+│  │  ├─ codegen/            # CodeGenerator 接口、共享准备/脱敏辅助与各语言库生成器
+│  │  │  ├─ index.ts         # 注册表、语言分组与公共导出
+│  │  │  ├─ shared.ts        # 统一请求准备、脱敏、字符串转义与超时/重定向辅助
+│  │  │  ├─ curl.ts          # cURL
+│  │  │  ├─ clang.ts         # C（libcurl）
+│  │  │  ├─ nodejs.ts        # Node.js（fetch / axios / http/https）
+│  │  │  ├─ java.ts          # Java（HttpClient / OkHttp / Apache HttpClient）
+│  │  │  ├─ javascript.ts    # JavaScript（fetch / Axios / jQuery）
+│  │  │  └─ python.ts        # Python（requests / httpx / urllib.request）
 │  │  ├─ httpCore.ts         # fetch 执行核心、响应识别、截断、base64 编解码
 │  │  ├─ transport.ts        # 扩展消息通道（失败降级直接调用 handleHttpRequest）
 │  │  ├─ storage.ts          # Zustand 存储适配：chrome.storage.local / localStorage
@@ -301,29 +311,30 @@ Egret/
 
 ### 新增代码生成器
 
-在 `src/lib/codegen/index.ts` 中实现 `CodeGenerator` 并加入 `codeGenerators` 数组即可：
+在 `src/lib/codegen/` 下实现 `CodeGenerator`，并在 `src/lib/codegen/index.ts` 的 `codeGenerators` 中注册即可：
 
 ```ts
-import { prepareRequest } from '../request';
+import type { CodeGenerator } from './types';
+import { resolveVisibleRequest, jsString, timeoutMsOf } from './shared';
 
-export const fetchGenerator: CodeGenerator = {
-  id: 'javascript-fetch',
-  label: 'JavaScript fetch',
-  language: 'JavaScript (fetch)',
-  highlight: 'javascript', // 'shell' | 'javascript' | 'plain'，用于编辑器高亮
-  generate({ request, workspace, resolveVariables }) {
-    const { request: wire } = prepareRequest(request, workspace, { resolveVariables });
+export const customFetchGenerator: CodeGenerator = {
+  id: 'custom-fetch',
+  label: 'fetch',
+  language: 'Custom (fetch)',
+  group: 'javascript', // 'curl' | 'c' | 'node' | 'java' | 'javascript' | 'python'
+  highlight: 'javascript', // 'shell' | 'c' | 'java' | 'javascript' | 'python' | 'plain'
+  generate(ctx) {
+    const { wire, basicAuth } = resolveVisibleRequest(ctx);
     const headers = JSON.stringify(Object.fromEntries(wire.headers), null, 2);
     const body = wire.body.kind === 'text' ? `\n  body: ${JSON.stringify(wire.body.text)},` : '';
-    return `await fetch(${JSON.stringify(wire.url)}, {\n  method: ${JSON.stringify(wire.method)},\n  headers: ${headers},${body}\n});`;
+    return `await fetch(${jsString(wire.url)}, {\n  method: ${jsString(wire.method)},\n  headers: ${headers},${body}\n}); // timeout ${timeoutMsOf(wire)}ms basic=${Boolean(basicAuth)}`;
   },
 };
-
-export const codeGenerators: CodeGenerator[] = [curlGenerator, fetchGenerator];
 ```
 
-- 响应区「生成代码」页签的语言下拉会自动读取注册表；`prepareRequest` 已处理变量、认证、Content-Type 与请求体形态，生成器只需负责序列化。
-- `CodegenContext.maskSecrets` 可供生成器在分享场景（如文档）中遮蔽字面量凭据；cURL 生成器已实现。
+- 响应区「生成代码」页签会按 `CODEGEN_GROUPS` 自动读取语言分组，并为每个分组列出其下的全部常用库；`resolveVisibleRequest(ctx)` 已统一处理变量、认证、Content-Type、网络超时/重定向与 `maskSecrets` 脱敏，生成器只需负责序列化。
+- `CodegenContext.maskSecrets` 对所有生成器生效：分享场景下会遮蔽字面量认证头、API Key 与 Basic 凭据，同时保留 `{{变量}}` 占位符。
+- 新增编辑器高亮语言时，在 `src/lib/editorExtensions.ts` 的 `EditorLanguage` 与 `buildEditorExtensions` 中登记，再在生成器的 `highlight` 中使用。
 - 当前 Markdown 文档固定输出 cURL 示例；如需在文档中加入其他语言，可复用注册表扩展 `src/lib/docs.ts` 的 `renderRequest`。
 
 若要支持新的请求体类型：在 `src/types.ts` 的 `BodyType` 与 `WireBody` 增加分支，再在 `defaults.ts`（默认值与 Content-Type）、`request.ts`（`prepareRequest`）、`httpCore.ts`（构造 `BodyInit`）、`BodyTab.tsx`（编辑 UI）、`docs.ts`（文档渲染）中补充处理。
@@ -332,7 +343,7 @@ export const codeGenerators: CodeGenerator[] = [curlGenerator, fetchGenerator];
 
 ## 测试与验证
 
-- `npm test`：Vitest 单元测试，覆盖 URL/Query 同步、变量替换、`prepareRequest`（认证/各种请求体/错误校验）、cURL 生成与脱敏、Markdown 文档与目录锚点（含检测多行代码块问题）、JSON 上下文分析与补全源、JSON 宽松字段提取、Egret 导入导出往返、Postman Collection/环境转换、`httpCore` 实际 HTTP 请求（JSON/文本/图片/二进制/multipart、重定向与截断）、格式化辅助函数、工作区搜索（字段范围 / 方法 / 时间 / 大小写 / 正则）、搜索替换预览与执行（含认证 Token、环境变量与变量引用同步）、JSON 格式化/压缩/排序/错误处理、正则匹配与捕获组/命名分组/零长度/非法表达式、闹钟倒计时解析与跨天定点计算、批量请求收集/并发限制/结果汇总、应用 / 工作区设置规范化、有效主题 / 字体 / 网络配置解析与默认请求头合并、本地存储占用测量与键名说明等。
+- `npm test`：Vitest 单元测试，覆盖 URL/Query 同步、变量替换、`prepareRequest`（认证/各种请求体/错误校验）、cURL 生成与脱敏、Markdown 文档与目录锚点（含检测多行代码块问题）、JSON 上下文分析与补全源、JSON 宽松字段提取、Egret 导入导出往返、Postman Collection/环境转换、`httpCore` 实际 HTTP 请求（JSON/文本/图片/二进制/multipart、重定向与截断）、格式化辅助函数、工作区搜索（字段范围 / 方法 / 时间 / 大小写 / 正则）、搜索替换预览与执行（含认证 Token、环境变量与变量引用同步）、JSON 格式化/压缩/排序/错误处理、正则匹配与捕获组/命名分组/零长度/非法表达式、闹钟倒计时解析与跨天定点计算、批量请求收集/并发限制/结果汇总、应用 / 工作区设置规范化、有效主题 / 字体 / 网络配置解析与默认请求头合并、本地存储占用测量与键名说明、全部多语言代码生成器（GET / JSON POST / Basic Auth / Bearer 脱敏 / form-data / 二进制 / 网络配置 / 字符串转义）等。
 - `npm run test:e2e`：先构建 `dist/`，再用 `scripts/e2e-extension.mjs` 启动本机 Edge 并加载未打包扩展，访问内置 mock API 服务器（无任何 CORS 响应头）验证：
   - 扩展页面加载、MV3 Service Worker 运行、后台跨域 fetch 真正生效
   - 左上角仅保留 LOGO、应用/编辑/视图/搜索/工具/扩展/工作区/高级/帮助菜单、应用菜单新建请求/关闭请求/新建文件夹/新建浏览器标签页、编辑菜单粘贴/复制/撤销/恢复
@@ -351,7 +362,7 @@ export const codeGenerators: CodeGenerator[] = [curlGenerator, fetchGenerator];
   - URL/参数双向同步、发送、响应渲染（JSON/文本/HTML 沙箱/图片/二进制/404/网络错误）
   - 环境新建、Secret 标记、切换激活并解析 `{{baseUrl}}`、变量重命名弹窗提示与工作区引用自动替换
   - 侧边栏视图切换（资源管理器 / 环境 / 历史）、环境视图新建/变量编辑与重命名提示/切换/删除、历史记录展示与刷新后持久化
-  - JSON 补全（响应字段来源）、生成代码（解析/保留变量切换）
+  - JSON 补全（响应字段来源）、生成代码（解析/保留变量切换，C / Node.js / Java / JavaScript / Python 常用库生成）
   - 文档预览、7 个目录锚点全部可定位并可滚动、代码高亮、默认脱敏、Markdown 源码视图
   - 文件夹/请求新建与重命名、刷新后 `chrome.storage.local` 持久化恢复
   - 工作区导出下载、Postman Collection 界面导入、多工作区新建/切换/数据隔离
@@ -372,5 +383,5 @@ export const codeGenerators: CodeGenerator[] = [curlGenerator, fetchGenerator];
 - **HTML 预览**：使用 `sandbox=""` 的 iframe，脚本、表单提交、外部插件等全部被禁用，仅用于安全地查看静态内容。
 - **剪贴板**：扩展清单声明 `clipboardRead` 以支持「编辑 → 粘贴」；复制在扩展内通过用户手势触发 `navigator.clipboard.writeText` 并带回退方案，仍失败时会 toast 提示，可手动选择文本复制。
 - **请求体文件**：文件内容以 Base64 存储，且会随工作区导出而进入导出 JSON；大文件会显著增大存储与导出体积。
-- **文档脱敏范围**：默认遮蔽认证配置、Secret 环境变量、cURL 中的认证头/常见敏感头（Authorization、Cookie、API Key、Token 等）以及请求头表格中的同名敏感头；不会猜测并改写请求体或 URL 普通查询参数中手工写入的明文秘密，分享前请自行检查。
-- **Markdown 文档**：cURL 与代码示例当前仅内置 cURL 生成器；导入支持 Postman Collection v2.x 的常用字段，不包含 Postman 脚本（Pre-request Script / Tests）、代理、证书等高级配置。
+- **文档脱敏范围**：默认遮蔽认证配置、Secret 环境变量、cURL 中的认证头/常见敏感头（Authorization、Cookie、API Key、Token 等）以及请求头表格中的同名敏感头；生成代码页签的 `maskSecrets` 脱敏辅助覆盖全部语言生成器；不会猜测并改写请求体或 URL 普通查询参数中手工写入的明文秘密，分享前请自行检查。
+- **Markdown 文档**：文档内示例代码当前仍固定输出 cURL；响应区「生成代码」页签已内置 cURL、C、Node.js、Java、JavaScript、Python 常用库生成器。导入支持 Postman Collection v2.x 的常用字段，不包含 Postman 脚本（Pre-request Script / Tests）、代理、证书等高级配置。

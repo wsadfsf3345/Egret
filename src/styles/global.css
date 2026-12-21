@@ -3601,6 +3601,50 @@ textarea.text-input {
   background: rgba(var(--overlay-rgb), 0.015);
   flex-wrap: wrap;
 }
+.codegen-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  flex: none;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.codegen-select-wrap:focus-within {
+  border-color: var(--accent);
+}
+.codegen-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 24px;
+  padding: 0 24px 0 9px;
+  border: none;
+  background: transparent;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+  max-width: 190px;
+}
+.codegen-group-select {
+  min-width: 88px;
+}
+.codegen-lib-select {
+  min-width: 108px;
+}
+.codegen-select option {
+  background: var(--bg-popover);
+  color: var(--text-1);
+}
+.codegen-select-chevron {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+  color: var(--text-3);
+}
 .codegen-pane > .code-editor-host {
   flex: 1;
   min-height: 0;

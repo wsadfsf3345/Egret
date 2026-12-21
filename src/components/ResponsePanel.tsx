@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Clock,
   Code2,
   Copy,
@@ -17,7 +18,7 @@ import {
   WrapText,
 } from 'lucide-react';
 import type { WireSuccess } from '../types';
-import { codeGenerators } from '../lib/codegen';
+import { CODEGEN_GROUPS, codeGenerators, generatorsInGroup } from '../lib/codegen';
 import { base64ToBlob, downloadBlob, downloadText, safeFilename } from '../lib/download';
 import {
   base64Size,
@@ -97,8 +98,14 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
     }
   }, [request, workspace, generator, resolveVariables]);
 
-  const generatedLanguage: EditorLanguage =
-    generator.highlight === 'shell' ? 'shell' : generator.highlight === 'javascript' ? 'javascript' : 'text';
+  const groupGenerators = generatorsInGroup(generator.group);
+  const generatedLanguage: EditorLanguage = generator.highlight === 'plain' ? 'text' : generator.highlight;
+
+  const selectGeneratorGroup = (groupId: string) => {
+    if (generator.group === groupId) return;
+    const first = generatorsInGroup(groupId)[0];
+    if (first) setGeneratorId(first.id);
+  };
 
   const copy = useCallback(
     async (text: string, okMessage: string) => {
@@ -290,16 +297,46 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
           ))}
 
         {tab === 'code' && (
-          <div className="codegen-pane">
+          <div className="codegen-pane" data-codegen-id={generator.id}>
             <div className="codegen-toolbar">
               <span className="toolbar-label">语言</span>
-              <div className="segmented">
-                {codeGenerators.map((item) => (
-                  <button key={item.id} type="button" className={clsx(generator.id === item.id && 'active')} onClick={() => setGeneratorId(item.id)}>
-                    {item.label}
-                  </button>
-                ))}
+              <div className="codegen-select-wrap">
+                <select
+                  className="codegen-select codegen-group-select"
+                  value={generator.group}
+                  aria-label="生成语言"
+                  data-codegen-group-select
+                  onChange={(event) => selectGeneratorGroup(event.target.value)}
+                >
+                  {CODEGEN_GROUPS.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="codegen-select-chevron" aria-hidden="true" />
               </div>
+              {groupGenerators.length > 1 && (
+                <>
+                  <span className="toolbar-label">常用库</span>
+                  <div className="codegen-select-wrap">
+                    <select
+                      className="codegen-select codegen-lib-select"
+                      value={generator.id}
+                      aria-label="常用库"
+                      data-codegen-generator-select
+                      onChange={(event) => setGeneratorId(event.target.value)}
+                    >
+                      {groupGenerators.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={12} className="codegen-select-chevron" aria-hidden="true" />
+                  </div>
+                </>
+              )}
               <label className="check-label" title="使用当前环境的变量值替换 {{变量}}；关闭则保留占位符，便于分享">
                 <input type="checkbox" className="checkbox" checked={resolveVariables} onChange={(event) => setResolveVariables(event.target.checked)} />
                 解析环境变量

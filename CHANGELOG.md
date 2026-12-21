@@ -3,6 +3,23 @@
 本项目的版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)（`主版本.次版本.修订号`），
 Git 标签格式为 `v主版本.次版本.修订号`（例如 `v0.0.1`）。
 
+## 0.0.9-codegen.1 - 2026-12-21
+
+补全响应区「生成代码」多语言与常用库支持。
+
+### 新增
+
+- **多语言常用库代码生成**：除 cURL 外新增 C（libcurl）、Node.js（原生 fetch / Axios / 原生 http/https）、Java（JDK 11+ HttpClient / OkHttp / Apache HttpClient）、JavaScript（fetch / Axios / jQuery）、Python（requests / httpx / urllib.request）共 13 个生成器，总计 14 个。
+- **语言与常用库下拉选择**：生成代码工具栏新增与请求方法一致的下拉选择器，分别选择语言（cURL / C / Node.js / Java / JavaScript / Python）与对应常用库，复制提示与底部说明同步显示完整语言与库名称。
+- **完整请求形态覆盖**：所有生成器共用统一请求准备逻辑，支持 JSON / XML / 文本 / form-urlencoded / form-data（含文本与文件字段）/ 二进制请求体、Bearer / Basic / API Key 认证、变量解析与保留、超时与重定向配置，以及分享场景下的 `maskSecrets` 脱敏。
+- **代码高亮**：CodeMirror 新增 C、Java、Python 语法高亮，生成代码按所选语言自动切换。
+
+### 变更
+
+- 代码生成模块拆分为 `src/lib/codegen/` 下的 `types.ts`、`shared.ts`、`curl.ts`、`clang.ts`、`nodejs.ts`、`java.ts`、`javascript.ts`、`python.ts` 与 `index.ts`；保留 `curlGenerator`、`codeGenerators`、`getCodeGenerator` 等既有导出。
+- 新增 `src/lib/__tests__/codegen.test.ts` 覆盖注册表、GET / JSON POST / Basic Auth / 脱敏 / form-data / 二进制 / 编码 / 网络配置 / 字符串转义；端到端测试新增各语言与常用库切换及生成内容检查。
+- 版本号更新为 `0.0.9-codegen.1`；`manifest.json` 使用递增的 Chrome 兼容数字版本 `0.0.9.2`。
+
 ## 0.0.9-storage.1 - 2026-12-21
 
 标题栏「高级」存储设置与本地存储清理。

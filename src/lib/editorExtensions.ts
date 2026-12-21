@@ -6,13 +6,26 @@ import { json, jsonParseLinter } from '@codemirror/lang-json';
 import { markdown } from '@codemirror/lang-markdown';
 import { xml } from '@codemirror/lang-xml';
 import { StreamLanguage, type LanguageSupport } from '@codemirror/language';
+import { c, java } from '@codemirror/legacy-modes/mode/clike';
+import { python } from '@codemirror/legacy-modes/mode/python';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { linter, type Diagnostic } from '@codemirror/lint';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { createJsonCompletionSource, type JsonKeyHint } from './jsonCompletion';
 
-export type EditorLanguage = 'json' | 'xml' | 'html' | 'javascript' | 'css' | 'markdown' | 'shell' | 'text';
+export type EditorLanguage =
+  | 'json'
+  | 'xml'
+  | 'html'
+  | 'javascript'
+  | 'css'
+  | 'markdown'
+  | 'shell'
+  | 'c'
+  | 'java'
+  | 'python'
+  | 'text';
 
 export interface EditorExtensionOptions {
   readOnly?: boolean;
@@ -72,6 +85,15 @@ export function buildEditorExtensions(language: EditorLanguage, options: EditorE
       break;
     case 'shell':
       extensions.push(shellLanguage());
+      break;
+    case 'c':
+      extensions.push(StreamLanguage.define(c));
+      break;
+    case 'java':
+      extensions.push(StreamLanguage.define(java));
+      break;
+    case 'python':
+      extensions.push(StreamLanguage.define(python));
       break;
     default:
       break;
