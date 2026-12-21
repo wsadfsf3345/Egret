@@ -1,6 +1,6 @@
 # Egret API Studio
 
-当前版本：`v0.0.9-codegen.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
+当前版本：`v0.0.9-snippet.1`（版本历史见 [CHANGELOG.md](./CHANGELOG.md)）。
 
 硬核 IDE 风格的浏览器 API 调试扩展（Chrome / Edge，Manifest V3）。  
 在浏览器里像使用 JetBrains IDE / VS Code 一样管理、发送、调试 HTTP 请求，并把接口定义自动整理为可分享的 Markdown API 文档与多语言等效代码。
@@ -54,8 +54,9 @@
   - 值补全：`true / false / null`
   - 接受键补全时自动补全 `": ` 并处理自动闭合的引号；支持 `Ctrl + Space` 手动触发
   - JSON 语法错误行内诊断、一键格式化、合法性状态提示
-- **生成等效代码**：
+- **生成等效代码片段**：
   - 与真实发送共用 `prepareRequest` 逻辑（变量解析、认证、Content-Type 自动补全、超时与重定向策略），保证生成代码与实际请求一致
+  - 仅输出可直接粘贴到现有项目中的核心代码片段，不包含依赖导入（`import` / `#include`）、入口函数（`main` / 类包装）、说明注释与输出语句
   - 支持 **cURL**、**C**（libcurl）、**Node.js**（原生 fetch / Axios / 原生 http/https）、**Java**（JDK 11+ HttpClient / OkHttp / Apache HttpClient）、**JavaScript**（fetch / Axios / jQuery）、**Python**（requests / httpx / urllib.request）
   - 覆盖全部 HTTP 方法与 JSON / XML / 文本 / form-urlencoded / form-data（含文件字段）/ 二进制请求体，以及 Bearer / Basic / API Key 认证
   - 支持解析/保留环境变量、通过「语言」与「常用库」下拉选择器切换生成器、复制代码，以及 shell / JavaScript / C / Java / Python 语法高亮
@@ -333,6 +334,7 @@ export const customFetchGenerator: CodeGenerator = {
 ```
 
 - 响应区「生成代码」页签会按 `CODEGEN_GROUPS` 自动读取语言分组，并为每个分组列出其下的全部常用库；`resolveVisibleRequest(ctx)` 已统一处理变量、认证、Content-Type、网络超时/重定向与 `maskSecrets` 脱敏，生成器只需负责序列化。
+- 生成器应只输出核心代码片段：不要生成依赖导入、完整入口函数/类包装、说明注释或控制台输出语句，让开发者可以直接粘贴到现有项目中使用。
 - `CodegenContext.maskSecrets` 对所有生成器生效：分享场景下会遮蔽字面量认证头、API Key 与 Basic 凭据，同时保留 `{{变量}}` 占位符。
 - 新增编辑器高亮语言时，在 `src/lib/editorExtensions.ts` 的 `EditorLanguage` 与 `buildEditorExtensions` 中登记，再在生成器的 `highlight` 中使用。
 - 当前 Markdown 文档固定输出 cURL 示例；如需在文档中加入其他语言，可复用注册表扩展 `src/lib/docs.ts` 的 `renderRequest`。
@@ -343,7 +345,7 @@ export const customFetchGenerator: CodeGenerator = {
 
 ## 测试与验证
 
-- `npm test`：Vitest 单元测试，覆盖 URL/Query 同步、变量替换、`prepareRequest`（认证/各种请求体/错误校验）、cURL 生成与脱敏、Markdown 文档与目录锚点（含检测多行代码块问题）、JSON 上下文分析与补全源、JSON 宽松字段提取、Egret 导入导出往返、Postman Collection/环境转换、`httpCore` 实际 HTTP 请求（JSON/文本/图片/二进制/multipart、重定向与截断）、格式化辅助函数、工作区搜索（字段范围 / 方法 / 时间 / 大小写 / 正则）、搜索替换预览与执行（含认证 Token、环境变量与变量引用同步）、JSON 格式化/压缩/排序/错误处理、正则匹配与捕获组/命名分组/零长度/非法表达式、闹钟倒计时解析与跨天定点计算、批量请求收集/并发限制/结果汇总、应用 / 工作区设置规范化、有效主题 / 字体 / 网络配置解析与默认请求头合并、本地存储占用测量与键名说明、全部多语言代码生成器（GET / JSON POST / Basic Auth / Bearer 脱敏 / form-data / 二进制 / 网络配置 / 字符串转义）等。
+- `npm test`：Vitest 单元测试，覆盖 URL/Query 同步、变量替换、`prepareRequest`（认证/各种请求体/错误校验）、cURL 生成与脱敏、Markdown 文档与目录锚点（含检测多行代码块问题）、JSON 上下文分析与补全源、JSON 宽松字段提取、Egret 导入导出往返、Postman Collection/环境转换、`httpCore` 实际 HTTP 请求（JSON/文本/图片/二进制/multipart、重定向与截断）、格式化辅助函数、工作区搜索（字段范围 / 方法 / 时间 / 大小写 / 正则）、搜索替换预览与执行（含认证 Token、环境变量与变量引用同步）、JSON 格式化/压缩/排序/错误处理、正则匹配与捕获组/命名分组/零长度/非法表达式、闹钟倒计时解析与跨天定点计算、批量请求收集/并发限制/结果汇总、应用 / 工作区设置规范化、有效主题 / 字体 / 网络配置解析与默认请求头合并、本地存储占用测量与键名说明、全部多语言代码片段生成器（GET / JSON POST / Basic Auth / Bearer 脱敏 / form-data / 二进制 / 网络配置 / 字符串转义 / 无导入与入口包装）等。
 - `npm run test:e2e`：先构建 `dist/`，再用 `scripts/e2e-extension.mjs` 启动本机 Edge 并加载未打包扩展，访问内置 mock API 服务器（无任何 CORS 响应头）验证：
   - 扩展页面加载、MV3 Service Worker 运行、后台跨域 fetch 真正生效
   - 左上角仅保留 LOGO、应用/编辑/视图/搜索/工具/扩展/工作区/高级/帮助菜单、应用菜单新建请求/关闭请求/新建文件夹/新建浏览器标签页、编辑菜单粘贴/复制/撤销/恢复

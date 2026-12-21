@@ -3,6 +3,17 @@
 本项目的版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)（`主版本.次版本.修订号`），
 Git 标签格式为 `v主版本.次版本.修订号`（例如 `v0.0.1`）。
 
+## 0.0.9-snippet.1 - 2026-12-21
+
+生成代码改为纯代码片段输出。
+
+### 变更
+
+- **仅生成代码片段**：全部 14 个生成器移除依赖导入（`import`、`#include` 等）、完整入口包装（`main` 函数、`public class Main`、顶层 `async function main`）、说明注释以及控制台输出语句，只保留可直接粘贴复用的核心请求代码。
+- **C / Node.js / Java / JavaScript / Python 精简**：C libcurl 直接输出 `curl_easy_init` 到清理的调用片段；Java 移除 import、类与 `main` 包装；Node.js / JavaScript / Python 移除导入、`console.log` / `print` 与依赖提示注释，保留请求配置、请求体构造与响应变量。
+- 新增「仅生成代码片段」单元测试，并同步调整多语言代码生成断言与端到端检查。
+- 版本号更新为 `0.0.9-snippet.1`；`manifest.json` 使用递增的 Chrome 兼容数字版本 `0.0.9.3`。
+
 ## 0.0.9-codegen.1 - 2026-12-21
 
 补全响应区「生成代码」多语言与常用库支持。

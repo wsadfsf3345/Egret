@@ -123,7 +123,7 @@ describe('GET 请求与变量解析', () => {
         'AbortSignal.timeout(60000)',
       ],
       'node-axios': ['axios.request({', 'url: "https://api.example.com/todos/1"', 'validateStatus: () => true'],
-      'node-http': ['import https from "node:https"', 'send("https://api.example.com/todos/1", "GET")'],
+      'node-http': ['const response = await send("https://api.example.com/todos/1", "GET")'],
       'java-httpclient': [
         'URI.create("https://api.example.com/todos/1")',
         '.method("GET", HttpRequest.BodyPublishers.noBody())',
@@ -138,7 +138,7 @@ describe('GET 请求与变量解析', () => {
         'new HttpUriRequestBase("GET", URI.create("https://api.example.com/todos/1"))',
         'request.setHeader("Accept", "application/json")',
       ],
-      'js-fetch': ['await fetch("https://api.example.com/todos/1"', 'method: "GET"', 'main().catch(console.error)'],
+      'js-fetch': ['await fetch("https://api.example.com/todos/1"', 'method: "GET"', 'const response = await fetch'],
       'js-axios': ['axios.request({', 'url: "https://api.example.com/todos/1"'],
       'js-jquery': ['$.ajax(settings)', 'url: "https://api.example.com/todos/1"', 'method: "GET"'],
       'python-requests': ['requests.request(', '"GET"', '"https://api.example.com/todos/1"', 'timeout=60'],
@@ -154,6 +154,29 @@ describe('GET 请求与变量解析', () => {
       for (const token of expectations[generator.id]) {
         expect(code, `${generator.id} 应包含 ${token}`).toContain(token);
       }
+    }
+  });
+
+  it('仅生成代码片段，不包含依赖导入、入口函数、注释或输出语句', () => {
+    const req = request({
+      method: 'POST',
+      url: '{{baseUrl}}/posts',
+      auth: { ...emptyAuth(), type: 'bearer', bearerToken: '{{token}}' },
+      body: { ...emptyBody(), type: 'text', raw: 'hi' },
+    });
+    for (const generator of codeGenerators) {
+      const code = generator.generate({ request: req, workspace: testWorkspace(), resolveVariables: true });
+      expect(code, generator.id).not.toMatch(/^\s*import\s/m);
+      expect(code, generator.id).not.toMatch(/^\s*#include\b/m);
+      expect(code, generator.id).not.toMatch(/^\s*\/\//m);
+      expect(code, generator.id).not.toMatch(/^\s*#(?!include)\s/m);
+      expect(code, generator.id).not.toContain('int main(');
+      expect(code, generator.id).not.toContain('public class Main');
+      expect(code, generator.id).not.toContain('public static void main');
+      expect(code, generator.id).not.toContain('async function main');
+      expect(code, generator.id).not.toContain('main().catch');
+      expect(code, generator.id).not.toContain('console.log');
+      expect(code, generator.id).not.toContain('print(');
     }
   });
 
@@ -321,7 +344,7 @@ describe('form-data 与二进制请求体', () => {
         'readFileSync("a.png")',
         'form.append("avatar", new Blob([readFileSync("a.png")], { type: "image/png" }), "a.png");',
       ],
-      'node-axios': ['import FormData from "form-data";', 'form.getHeaders()', 'filename: "a.png", contentType: "image/png"'],
+      'node-axios': ['form.getHeaders()', 'filename: "a.png", contentType: "image/png"'],
       'node-http': [
         'const addField = (name, value) =>',
         'addField("name", "egret");',
@@ -374,13 +397,13 @@ describe('form-data 与二进制请求体', () => {
       curl: ["--data-binary '@data.bin'"],
       'c-libcurl': ['fopen("data.bin", "rb")', 'CURLOPT_POSTFIELDSIZE, file_size', 'CURLOPT_READDATA, file'],
       'node-fetch': ['const body = readFileSync("data.bin");', 'body,'],
-      'node-axios': ['import { readFileSync } from "node:fs";', 'data: readFileSync("data.bin"),'],
+      'node-axios': ['data: readFileSync("data.bin"),'],
       'node-http': ['const body = readFileSync("data.bin");', ', body)'],
       'java-httpclient': ['HttpRequest.BodyPublishers.ofFile(Path.of("data.bin"))'],
       'java-okhttp': ['RequestBody.create(MediaType.parse("application/octet-stream"), new File("data.bin"))'],
       'java-apache': ['new FileEntity(new File("data.bin"), ContentType.parse("application/octet-stream"))'],
-      'js-fetch': ['const body = new Blob([/* 替换为 data.bin 的文件内容 */], { type: "application/octet-stream" });'],
-      'js-axios': ['const body = new Blob([/* 替换为 data.bin 的文件内容 */]'],
+      'js-fetch': ['const body = new Blob([fileContent], { type: "application/octet-stream" });'],
+      'js-axios': ['const body = new Blob([fileContent]'],
       'js-jquery': ['processData: false,'],
       'python-requests': ['with open("data.bin", "rb") as file:', '    data = file.read()', '    data=data,'],
       'python-httpx': ['with open("data.bin", "rb") as file:', '    content = file.read()', '        content=content,'],

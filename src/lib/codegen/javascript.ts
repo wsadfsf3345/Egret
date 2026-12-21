@@ -17,14 +17,13 @@ function browserHeaders(wire: VisibleRequest['wire'], basicAuth: { username: str
   return lines;
 }
 
-function browserBodyLines(req: VisibleRequest, indent = '  '): string[] {
+function browserBodyLines(req: VisibleRequest, indent = ''): string[] {
   const body = req.wire.body;
   if (body.kind === 'none') return [];
   if (body.kind === 'text') return [`${indent}const body = ${jsString(body.text)};`];
   if (body.kind === 'binary') {
-    const name = body.fileName || 'file';
     return [
-      `${indent}const body = new Blob([/* 替换为 ${name} 的文件内容 */], { type: ${jsString(body.mimeType || 'application/octet-stream')} });`,
+      `${indent}const body = new Blob([fileContent], { type: ${jsString(body.mimeType || 'application/octet-stream')} });`,
     ];
   }
   const lines = [`${indent}const form = new FormData();`];
@@ -34,7 +33,7 @@ function browserBodyLines(req: VisibleRequest, indent = '  '): string[] {
     } else {
       const fileName = entry.fileName || 'file';
       lines.push(
-        `${indent}form.append(${jsString(entry.key)}, new Blob([/* 替换为 ${fileName} 的文件内容 */], { type: ${jsString(entry.mimeType || 'application/octet-stream')} }), ${jsString(fileName)});`,
+        `${indent}form.append(${jsString(entry.key)}, new Blob([fileContent], { type: ${jsString(entry.mimeType || 'application/octet-stream')} }), ${jsString(fileName)});`,
       );
     }
   }
@@ -52,18 +51,17 @@ const jsFetchGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = ['// 浏览器原生 Fetch API', 'async function main() {'];
-    lines.push('  const headers = {', ...browserHeaders(wire, basicAuth), '  };');
+    const lines: string[] = [];
+    lines.push('const headers = {', ...browserHeaders(wire, basicAuth), '};');
     const bodyLines = browserBodyLines(req);
     if (bodyLines.length > 0) lines.push('', ...bodyLines);
-    lines.push('', `  const response = await fetch(${jsString(wire.url)}, {`);
-    lines.push(`    method: ${jsString(wire.method)},`);
-    lines.push('    headers,');
-    if (body.kind !== 'none') lines.push('    body,');
-    lines.push(`    redirect: ${jsString(followsRedirects(wire) ? 'follow' : 'manual')},`);
-    lines.push(`    signal: AbortSignal.timeout(${timeoutMsOf(wire)}),`);
-    lines.push('  });', '', '  console.log(response.status, await response.text());');
-    lines.push('}', '', 'main().catch(console.error);');
+    lines.push('', `const response = await fetch(${jsString(wire.url)}, {`);
+    lines.push(`  method: ${jsString(wire.method)},`);
+    lines.push('  headers,');
+    if (body.kind !== 'none') lines.push('  body,');
+    lines.push(`  redirect: ${jsString(followsRedirects(wire) ? 'follow' : 'manual')},`);
+    lines.push(`  signal: AbortSignal.timeout(${timeoutMsOf(wire)}),`);
+    lines.push('});');
     return lines.join('\n');
   },
 };
@@ -78,25 +76,21 @@ const jsAxiosGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = [
-      '// 需先引入 axios：<script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>',
-      'async function main() {',
-    ];
-    lines.push('  const headers = {', ...browserHeaders(wire, basicAuth), '  };');
+    const lines: string[] = [];
+    lines.push('const headers = {', ...browserHeaders(wire, basicAuth), '};');
     const bodyLines = browserBodyLines(req);
     if (bodyLines.length > 0) lines.push('', ...bodyLines);
-    lines.push('', '  const response = await axios.request({');
-    lines.push(`    method: ${jsString(wire.method)},`);
-    lines.push(`    url: ${jsString(wire.url)},`);
-    lines.push('    headers,');
+    lines.push('', 'const response = await axios.request({');
+    lines.push(`  method: ${jsString(wire.method)},`);
+    lines.push(`  url: ${jsString(wire.url)},`);
+    lines.push('  headers,');
     if (basicAuth) {
-      lines.push(`    auth: { username: ${jsString(basicAuth.username)}, password: ${jsString(basicAuth.password)} },`);
+      lines.push(`  auth: { username: ${jsString(basicAuth.username)}, password: ${jsString(basicAuth.password)} },`);
     }
-    if (body.kind !== 'none') lines.push('    data: body,');
-    lines.push(`    timeout: ${timeoutMsOf(wire)},`);
-    lines.push('    validateStatus: () => true,');
-    lines.push('  });', '', '  console.log(response.status, response.data);');
-    lines.push('}', '', 'main().catch(console.error);');
+    if (body.kind !== 'none') lines.push('  data: body,');
+    lines.push(`  timeout: ${timeoutMsOf(wire)},`);
+    lines.push('  validateStatus: () => true,');
+    lines.push('});');
     return lines.join('\n');
   },
 };
@@ -111,13 +105,8 @@ const jsJqueryGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = [
-      '// 需先引入 jQuery：<script src="https://cdn.jsdelivr.net/npm/jquery/dist/jquery.min.js"></script>',
-      'const headers = {',
-      ...browserHeaders(wire, basicAuth),
-      '};',
-    ];
-    const bodyLines = browserBodyLines(req, '');
+    const lines: string[] = ['const headers = {', ...browserHeaders(wire, basicAuth), '};'];
+    const bodyLines = browserBodyLines(req);
     if (bodyLines.length > 0) lines.push('', ...bodyLines);
     lines.push('', 'const settings = {');
     lines.push(`  url: ${jsString(wire.url)},`);
@@ -133,9 +122,7 @@ const jsJqueryGenerator: CodeGenerator = {
     lines.push('  dataType: "text",');
     lines.push(`  timeout: ${timeoutMsOf(wire)},`);
     lines.push('};', '');
-    lines.push('$.ajax(settings)');
-    lines.push('  .done((data, textStatus, jqXHR) => console.log(jqXHR.status, data))');
-    lines.push('  .fail((jqXHR) => console.error(jqXHR.status, jqXHR.responseText));');
+    lines.push('const response = await $.ajax(settings);');
     return lines.join('\n');
   },
 };

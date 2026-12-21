@@ -40,7 +40,7 @@ const pythonRequestsGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = ['import requests', '', `url = ${pythonString(wire.url)}`];
+    const lines: string[] = [`url = ${pythonString(wire.url)}`];
     lines.push(...pythonHeaders(wire, basicAuth, false));
     const authLines = pythonAuthLines(basicAuth);
     if (authLines.length > 0) lines.push(...authLines);
@@ -73,7 +73,7 @@ const pythonRequestsGenerator: CodeGenerator = {
     if (body.kind === 'formdata') lines.push('    files=files,');
     lines.push(`    timeout=${timeoutSecondsOf(wire)},`);
     lines.push(`    allow_redirects=${followsRedirects(wire) ? 'True' : 'False'},`);
-    lines.push(')', '', 'print(response.status_code)', 'print(response.text)');
+    lines.push(')');
     return lines.join('\n');
   },
 };
@@ -88,7 +88,7 @@ const pythonHttpxGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = ['import httpx', '', `url = ${pythonString(wire.url)}`];
+    const lines: string[] = [`url = ${pythonString(wire.url)}`];
     lines.push(...pythonHeaders(wire, basicAuth, false));
     const authLines = pythonAuthLines(basicAuth);
     if (authLines.length > 0) lines.push(...authLines);
@@ -120,7 +120,7 @@ const pythonHttpxGenerator: CodeGenerator = {
     if (authLines.length > 0) lines.push('        auth=auth,');
     if (body.kind === 'text' || body.kind === 'binary') lines.push('        content=content,');
     if (body.kind === 'formdata') lines.push('        files=files,');
-    lines.push('    )', '', 'print(response.status_code)', 'print(response.text)');
+    lines.push('    )');
     return lines.join('\n');
   },
 };
@@ -135,11 +135,7 @@ const pythonUrllibGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = [];
-    if (basicAuth) lines.push('import base64');
-    lines.push('import urllib.error');
-    lines.push('import urllib.request');
-    lines.push('', `url = ${pythonString(wire.url)}`);
+    const lines: string[] = [`url = ${pythonString(wire.url)}`];
     lines.push(...pythonHeaders(wire, basicAuth, true));
 
     if (body.kind === 'text') {
@@ -188,14 +184,9 @@ const pythonUrllibGenerator: CodeGenerator = {
     lines.push('');
     const dataArg = body.kind === 'none' ? '' : ', data=data';
     lines.push(`request = urllib.request.Request(url${dataArg}, headers=headers, method=${pythonString(wire.method)})`);
-    lines.push('try:');
     const openCall = followsRedirects(wire) ? 'urllib.request.urlopen' : 'opener.open';
-    lines.push(`    with ${openCall}(request, timeout=${timeoutSecondsOf(wire)}) as response:`);
-    lines.push('        print(response.status)');
-    lines.push('        print(response.read().decode("utf-8", errors="replace"))');
-    lines.push('except urllib.error.HTTPError as error:');
-    lines.push('    print(error.code)');
-    lines.push('    print(error.read().decode("utf-8", errors="replace"))');
+    lines.push(`with ${openCall}(request, timeout=${timeoutSecondsOf(wire)}) as response:`);
+    lines.push('    response_body = response.read().decode("utf-8", errors="replace")');
     return lines.join('\n');
   },
 };

@@ -33,9 +33,7 @@ const nodeFetchGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = ['// Node.js 18+ 内置 fetch（ESM）'];
-    if (hasFileBody(req)) lines.push('import { readFileSync } from "node:fs";');
-    lines.push('', 'const headers = {', ...nodeHeaders(wire, basicAuth), '};', '');
+    const lines: string[] = ['const headers = {', ...nodeHeaders(wire, basicAuth), '};', ''];
 
     if (body.kind === 'text') {
       lines.push(`const body = ${jsString(body.text)};`, '');
@@ -61,7 +59,7 @@ const nodeFetchGenerator: CodeGenerator = {
     if (body.kind !== 'none') lines.push('  body,');
     lines.push(`  redirect: ${jsString(followsRedirects(wire) ? 'follow' : 'manual')},`);
     lines.push(`  signal: AbortSignal.timeout(${timeoutMsOf(wire)}),`);
-    lines.push('});', '', 'console.log(response.status, await response.text());');
+    lines.push('});');
     return lines.join('\n');
   },
 };
@@ -76,14 +74,7 @@ const nodeAxiosGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = ['// 需先安装依赖：npm install axios'];
-    if (body.kind === 'formdata') lines.push('// npm install form-data');
-    let needsFs = body.kind === 'binary';
-    if (body.kind === 'formdata' && body.entries.some((entry) => entry.kind === 'file')) needsFs = true;
-    lines.push('import axios from "axios";');
-    if (needsFs) lines.push('import { readFileSync } from "node:fs";');
-    if (body.kind === 'formdata') lines.push('import FormData from "form-data";');
-    lines.push('', 'const headers = {', ...nodeHeaders(wire, basicAuth), '};', '');
+    const lines: string[] = ['const headers = {', ...nodeHeaders(wire, basicAuth), '};', ''];
 
     if (body.kind === 'formdata') {
       lines.push('const form = new FormData();');
@@ -116,7 +107,7 @@ const nodeAxiosGenerator: CodeGenerator = {
     lines.push(`  timeout: ${timeoutMsOf(wire)},`);
     if (!followsRedirects(wire)) lines.push('  maxRedirects: 0,');
     lines.push('  validateStatus: () => true,');
-    lines.push('});', '', 'console.log(response.status, response.data);');
+    lines.push('});');
     return lines.join('\n');
   },
 };
@@ -131,13 +122,7 @@ const nodeHttpGenerator: CodeGenerator = {
     const req = resolveVisibleRequest(ctx);
     const { wire, basicAuth } = req;
     const body = wire.body;
-    const lines: string[] = ['// Node.js 原生 http / https 模块（ESM）'];
-    lines.push('import http from "node:http";');
-    lines.push('import https from "node:https";');
-    if (body.kind === 'binary' || (body.kind === 'formdata' && body.entries.some((entry) => entry.kind === 'file'))) {
-      lines.push('import { readFileSync } from "node:fs";');
-    }
-    lines.push('', 'const headers = {', ...nodeHeaders(wire, basicAuth), '};', '');
+    const lines: string[] = ['const headers = {', ...nodeHeaders(wire, basicAuth), '};', ''];
 
     if (body.kind === 'text') {
       lines.push(`const body = ${jsString(body.text)};`, '');
@@ -202,12 +187,7 @@ const nodeHttpGenerator: CodeGenerator = {
     lines.push('  });');
     lines.push('}', '');
     const bodyArg = body.kind === 'none' ? '' : ', body';
-    lines.push(`send(${jsString(wire.url)}, ${jsString(wire.method)}${bodyArg})`);
-    lines.push('  .then((response) => console.log(response.status, response.text))');
-    lines.push('  .catch((error) => {');
-    lines.push('    console.error(error);');
-    lines.push('    process.exitCode = 1;');
-    lines.push('  });');
+    lines.push(`const response = await send(${jsString(wire.url)}, ${jsString(wire.method)}${bodyArg});`);
     return lines.join('\n');
   },
 };
@@ -217,4 +197,3 @@ export const nodeGenerators: CodeGenerator[] = [
   nodeAxiosGenerator,
   nodeHttpGenerator,
 ];
-

@@ -362,7 +362,7 @@ export function ResponsePanel({ requestId }: { requestId: string }) {
             )}
             <div className="codegen-footer">
               <span>
-                {generator.language} · 由 <code>{request?.method}</code> 请求生成，与真实发送共用同一套准备逻辑（变量、认证、Content-Type 自动补全）。
+                {generator.language} · 由 <code>{request?.method}</code> 请求生成的代码片段（不含依赖导入与入口包装），与真实发送共用同一套准备逻辑（变量、认证、Content-Type 自动补全）。
               </span>
             </div>
           </div>
