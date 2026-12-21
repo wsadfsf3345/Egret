@@ -196,7 +196,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.9') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.9-storage.1') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -1643,10 +1643,12 @@ try {
     ),
     `工具菜单提供 JSON 格式化 / 正则测试 / 生成 Markdown 文档 / 批量请求 / 闹钟（${toolMenuItems.length} 项）`,
   );
-  const placeholderLabels = (await page.locator('.app-menubar .menubar-btn-placeholder').allInnerTexts())
-    .map((text) => text.trim())
-    .join(',');
-  check(placeholderLabels === '高级', `标题栏仅保留高级占位菜单（${placeholderLabels}）`);
+  const placeholderCount = await page.locator('.app-menubar .menubar-btn-placeholder').count();
+  check(
+    placeholderCount === 0 &&
+      (await page.locator('.app-menubar .menubar-btn[data-menu="advanced"]').count()) === 1,
+    '标题栏全部菜单均为真实入口（含高级菜单，无占位按钮）',
+  );
   await page.screenshot({ path: join(shotsDir, '15-tools-menu.png') });
 
   // JSON formatter.
@@ -2183,6 +2185,95 @@ try {
   await page.waitForTimeout(250);
 
   await page.screenshot({ path: join(shotsDir, '09-final.png') });
+
+  /* ---------------- Advanced → storage settings (v0.0.9-storage.1) - */
+  await page.locator('.app-menubar .menubar-btn[data-menu="advanced"]').click();
+  await page.waitForSelector('[data-advanced-menu]');
+  const advancedMenuText = await page.locator('[data-advanced-menu]').innerText();
+  check(advancedMenuText.includes('存储设置'), '高级菜单提供存储设置入口');
+  await page.locator('[data-advanced-action="storage"]').click();
+  await page.waitForSelector('.storage-dialog [data-storage-panel]');
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('[data-storage-total]');
+      return Boolean(el?.textContent && !el.textContent.includes('测量中'));
+    },
+    undefined,
+    { timeout: 8000 },
+  );
+  const storageDialogText = await page.locator('.storage-dialog').innerText();
+  const storageTotal = (await page.locator('[data-storage-total]').innerText()).trim();
+  const storageEntries = await page.locator('[data-storage-entry]').count();
+  check(
+    storageDialogText.includes('本地存储总占用') &&
+      storageDialogText.includes('chrome.storage.local') &&
+      storageDialogText.includes('localStorage') &&
+      storageDialogText.includes('扩展配额') &&
+      storageDialogText.includes('存储明细') &&
+      storageDialogText.includes('危险操作') &&
+      storageEntries >= 1 &&
+      storageTotal !== '—' &&
+      storageTotal !== '0 B',
+    `高级 → 存储设置展示占用与逐项明细（${storageTotal} / ${storageEntries} 项）`,
+  );
+  check(
+    (await page.locator('[data-storage-entry="egret-api-studio-v1"]').count()) === 1,
+    '存储明细包含工作区与设置数据项',
+  );
+  await page.waitForTimeout(220);
+  await page.screenshot({ path: join(shotsDir, '19-storage-settings.png') });
+
+  await page.locator('[data-storage-clear]').click();
+  await page.waitForSelector('[data-storage-confirm]');
+  await page.waitForTimeout(220);
+  const confirmInitiallyDisabled = await page.locator('[data-storage-confirm]').isDisabled();
+  const countdownText = (await page.locator('[data-storage-countdown]').innerText()).replace(/\s+/g, ' ').trim();
+  check(
+    confirmInitiallyDisabled && countdownText.includes('10'),
+    `清空存储需要二次确认并进入 10 秒等待（${countdownText.slice(0, 36)}）`,
+  );
+  await page.screenshot({ path: join(shotsDir, '20-storage-confirm.png') });
+  await page.locator('[data-storage-cancel]').click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.storage-confirm-dialog').count()) === 0 &&
+      (await page.locator('.storage-dialog [data-storage-panel]').count()) === 1,
+    '存储清空确认弹窗可取消并返回存储设置',
+  );
+
+  await page.locator('[data-storage-clear]').click();
+  await page.waitForSelector('[data-storage-confirm]');
+  const countdownStarted = Date.now();
+  await page.waitForFunction(
+    () => {
+      const button = document.querySelector('[data-storage-confirm]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    },
+    undefined,
+    { timeout: 15000 },
+  );
+  const countdownElapsed = Date.now() - countdownStarted;
+  check(
+    countdownElapsed >= 9500 && countdownElapsed < 13000,
+    `删除按钮等待约 10 秒后才解锁（${countdownElapsed}ms）`,
+  );
+
+  const navigationPromise = page
+    .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 15000 })
+    .catch(() => null);
+  await page.locator('[data-storage-confirm]').click();
+  await navigationPromise;
+  await page.waitForSelector('.workbench');
+  await page.waitForTimeout(800);
+  const afterWipeTheme = await page.evaluate(() => document.documentElement.dataset.theme);
+  check(
+    afterWipeTheme === 'dark' &&
+      (await page.locator('.tree-request-row', { hasText: '待办详情' }).count()) === 1 &&
+      (await page.locator('.tree-request-row', { hasText: 'Mock 详情' }).count()) === 0 &&
+      (await page.locator('.workspace-switch .titlebar-btn-label').innerText()).includes('默认工作区'),
+    '清空所有本地存储后应用自动重启并恢复初始状态',
+  );
+  await page.screenshot({ path: join(shotsDir, '21-storage-cleared.png') });
 
   // The HTML preview iframe is sandboxed without allow-scripts, so the browser
   // logs a "Blocked script execution" error for the mock page's inline script.

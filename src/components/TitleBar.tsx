@@ -19,6 +19,7 @@ import {
   FolderPlus,
   GitBranch,
   Globe,
+  HardDrive,
   Info,
   ListChecks,
   Moon,
@@ -66,6 +67,7 @@ import { RegexToolDialog } from './RegexToolDialog';
 import { AlarmDialog } from './AlarmDialog';
 import { BatchRequestDialog } from './BatchRequestDialog';
 import { ExtensionsDialog } from './ExtensionsDialog';
+import { StorageSettingsDialog } from './StorageSettingsDialog';
 import { WorkspaceSettingsDialog } from './WorkspaceSettingsDialog';
 
 type MenuName =
@@ -77,12 +79,11 @@ type MenuName =
   | 'help'
   | 'workspace'
   | 'workspaceSettings'
+  | 'advanced'
   | 'environment'
   | 'export'
   | null;
 type ToolDialogId = 'json' | 'regex' | 'alarm' | 'batch';
-
-const PLACEHOLDER_MENUS = ['高级'] as const;
 
 const THEME_ICONS: Record<Exclude<ThemeMode, 'custom'>, typeof Moon> = {
   dark: Moon,
@@ -126,6 +127,7 @@ export function TitleBar() {
   const [toolDialog, setToolDialog] = useState<ToolDialogId | null>(null);
   const [extensionsOpen, setExtensionsOpen] = useState(false);
   const [workspaceSettingsOpen, setWorkspaceSettingsOpen] = useState(false);
+  const [storageSettingsOpen, setStorageSettingsOpen] = useState(false);
   const [workspaceForm, setWorkspaceForm] = useState<WorkspaceFormState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -143,7 +145,7 @@ export function TitleBar() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (toolDialog !== null || extensionsOpen || workspaceSettingsOpen) return;
+      if (toolDialog !== null || extensionsOpen || workspaceSettingsOpen || storageSettingsOpen) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || !event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (key !== 'f' && key !== 'h') return;
@@ -153,7 +155,7 @@ export function TitleBar() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [toolDialog, extensionsOpen, workspaceSettingsOpen]);
+  }, [toolDialog, extensionsOpen, workspaceSettingsOpen, storageSettingsOpen]);
 
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
   const activeRequestId = focusedRequestId(workspace);
@@ -775,16 +777,42 @@ export function TitleBar() {
           )}
         </div>
 
-        {PLACEHOLDER_MENUS.map((label) => (
+        <div className="menu-anchor">
           <button
-            key={label}
             type="button"
-            className="menubar-btn menubar-btn-placeholder"
-            onClick={() => setMenu(null)}
+            className={`menubar-btn ${menu === 'advanced' ? 'active' : ''}`}
+            onClick={() => setMenu(menu === 'advanced' ? null : 'advanced')}
+            aria-haspopup="menu"
+            data-menu="advanced"
           >
-            {label}
+            高级
           </button>
-        ))}
+          {menu === 'advanced' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div className="dropdown advanced-menu" role="menu" aria-label="高级菜单" data-advanced-menu>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-advanced-action="storage"
+                  onClick={() => {
+                    setMenu(null);
+                    setStorageSettingsOpen(true);
+                  }}
+                >
+                  <HardDrive size={13} />
+                  <span className="flex-1">存储设置…</span>
+                  <span className="dropdown-meta">本地存储</span>
+                </button>
+                <div className="dropdown-sep" />
+                <div className="advanced-menu-hint">
+                  查看扩展在浏览器本地占用的存储空间，并在二次确认与 10 秒等待后清空全部数据、重启应用。
+                </div>
+              </div>
+            </>
+          )}
+        </div>
 
         <div className="menu-anchor">
           <button
@@ -1152,6 +1180,7 @@ export function TitleBar() {
       <AlarmDialog open={toolDialog === 'alarm'} onClose={() => setToolDialog(null)} />
       <BatchRequestDialog open={toolDialog === 'batch'} onClose={() => setToolDialog(null)} />
       <ExtensionsDialog open={extensionsOpen} onClose={() => setExtensionsOpen(false)} />
+      <StorageSettingsDialog open={storageSettingsOpen} onClose={() => setStorageSettingsOpen(false)} />
       <WorkspaceSettingsDialog open={workspaceSettingsOpen} onClose={() => setWorkspaceSettingsOpen(false)} />
 
       <ConfirmDialog
