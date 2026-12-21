@@ -196,6 +196,8 @@ export interface AppState {
   sendRequest: (requestId: string) => Promise<void>;
   clearResponse: (requestId: string) => void;
   clearHistory: () => void;
+  /** Appends batch-request history entries (newest first, capped at 500). */
+  recordHistoryEntries: (entries: RequestHistoryEntry[]) => void;
 
   /* UI */
   openDialog: (dialog: NonNullable<DialogState>) => void;
@@ -912,6 +914,14 @@ export const useAppStore = create<AppState>()(
       clearHistory: () => {
         set((draft) => {
           draft.history = draft.history.filter((entry) => entry.workspaceId !== draft.activeWorkspaceId);
+        });
+      },
+
+      recordHistoryEntries: (entries) => {
+        if (entries.length === 0) return;
+        set((draft) => {
+          const ordered = [...entries].sort((a, b) => a.createdAt - b.createdAt);
+          for (const entry of ordered) pushHistory(draft, entry);
         });
       },
 

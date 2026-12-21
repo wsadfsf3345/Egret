@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
 import {
+  AlarmClock,
   BookOpen,
+  Braces,
   Check,
   ChevronDown,
   ClipboardPaste,
@@ -18,11 +20,13 @@ import {
   GitBranch,
   Globe,
   Info,
+  ListChecks,
   Moon,
   Palette,
   Pencil,
   Plus,
   Redo2,
+  Regex,
   Replace,
   Rows2,
   Search,
@@ -57,10 +61,16 @@ import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ThemeDialog } from './ThemeDialog';
 import { SearchDialog, type SearchDialogMode } from './SearchDialog';
+import { JsonToolDialog } from './JsonToolDialog';
+import { RegexToolDialog } from './RegexToolDialog';
+import { AlarmDialog } from './AlarmDialog';
+import { BatchRequestDialog } from './BatchRequestDialog';
+import { ExtensionsDialog } from './ExtensionsDialog';
 
-type MenuName = 'app' | 'edit' | 'view' | 'search' | 'help' | 'workspace' | 'environment' | 'export' | null;
+type MenuName = 'app' | 'edit' | 'view' | 'search' | 'tools' | 'help' | 'workspace' | 'environment' | 'export' | null;
+type ToolDialogId = 'json' | 'regex' | 'alarm' | 'batch';
 
-const PLACEHOLDER_MENUS = ['工具', '扩展', '工作区', '高级'] as const;
+const PLACEHOLDER_MENUS = ['工作区', '高级'] as const;
 
 const THEME_ICONS: Record<Exclude<ThemeMode, 'custom'>, typeof Moon> = {
   dark: Moon,
@@ -100,6 +110,8 @@ export function TitleBar() {
   const [menu, setMenu] = useState<MenuName>(null);
   const [customThemeOpen, setCustomThemeOpen] = useState(false);
   const [searchDialog, setSearchDialog] = useState<{ mode: SearchDialogMode } | null>(null);
+  const [toolDialog, setToolDialog] = useState<ToolDialogId | null>(null);
+  const [extensionsOpen, setExtensionsOpen] = useState(false);
   const [workspaceForm, setWorkspaceForm] = useState<WorkspaceFormState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +129,7 @@ export function TitleBar() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (toolDialog !== null || extensionsOpen) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || !event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (key !== 'f' && key !== 'h') return;
@@ -126,7 +139,7 @@ export function TitleBar() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [toolDialog, extensionsOpen]);
 
   const activeEnv = workspace?.environments.find((env) => env.id === workspace.activeEnvironmentId) ?? null;
   const activeRequestId = focusedRequestId(workspace);
@@ -509,6 +522,115 @@ export function TitleBar() {
           )}
         </div>
 
+        <div className="menu-anchor">
+          <button
+            type="button"
+            className={`menubar-btn ${menu === 'tools' ? 'active' : ''}`}
+            onClick={() => setMenu(menu === 'tools' ? null : 'tools')}
+            aria-haspopup="menu"
+            data-menu="tools"
+          >
+            工具
+          </button>
+          {menu === 'tools' && (
+            <>
+              <div className="menu-scrim" onMouseDown={() => setMenu(null)} />
+              <div className="dropdown tools-menu" role="menu" aria-label="工具菜单">
+                <div className="dropdown-caption">开发工具</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-tool="json"
+                  onClick={() => {
+                    setMenu(null);
+                    setToolDialog('json');
+                  }}
+                >
+                  <Braces size={13} />
+                  <span className="flex-1">JSON 格式化…</span>
+                  <span className="dropdown-meta">校验 / 压缩</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-tool="regex"
+                  onClick={() => {
+                    setMenu(null);
+                    setToolDialog('regex');
+                  }}
+                >
+                  <Regex size={13} />
+                  <span className="flex-1">正则测试…</span>
+                  <span className="dropdown-meta">捕获组</span>
+                </button>
+                <div className="dropdown-sep" />
+                <div className="dropdown-caption">工作区与效率</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-tool="docs"
+                  onClick={() => {
+                    setMenu(null);
+                    openDialog({ type: 'docs', scope: { type: 'workspace' } });
+                  }}
+                >
+                  <BookOpen size={13} />
+                  <span className="flex-1">生成 Markdown 文档…</span>
+                  <span className="dropdown-meta">API 文档</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-tool="batch"
+                  onClick={() => {
+                    setMenu(null);
+                    setToolDialog('batch');
+                  }}
+                >
+                  <ListChecks size={13} />
+                  <span className="flex-1">批量请求…</span>
+                  <span className="dropdown-meta">{requestCount} 个请求</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dropdown-item"
+                  data-tool="alarm"
+                  onClick={() => {
+                    setMenu(null);
+                    setToolDialog('alarm');
+                  }}
+                >
+                  <AlarmClock size={13} />
+                  <span className="flex-1">闹钟…</span>
+                  <span className="dropdown-meta">倒计时 / 定点</span>
+                </button>
+                <div className="dropdown-sep" />
+                <div className="tools-menu-hint">
+                  JSON 格式化、正则测试与闹钟在本地运行；批量请求会通过后台发送并写入调用历史。
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className={`menubar-btn ${extensionsOpen ? 'active' : ''}`}
+          onClick={() => {
+            setMenu(null);
+            setExtensionsOpen(true);
+          }}
+          data-menu="extensions"
+          title="打开扩展中心"
+        >
+          扩展
+        </button>
+
         {PLACEHOLDER_MENUS.map((label) => (
           <button
             key={label}
@@ -880,6 +1002,12 @@ export function TitleBar() {
         initialMode={searchDialog?.mode ?? 'search'}
         onClose={() => setSearchDialog(null)}
       />
+
+      <JsonToolDialog open={toolDialog === 'json'} onClose={() => setToolDialog(null)} />
+      <RegexToolDialog open={toolDialog === 'regex'} onClose={() => setToolDialog(null)} />
+      <AlarmDialog open={toolDialog === 'alarm'} onClose={() => setToolDialog(null)} />
+      <BatchRequestDialog open={toolDialog === 'batch'} onClose={() => setToolDialog(null)} />
+      <ExtensionsDialog open={extensionsOpen} onClose={() => setExtensionsOpen(false)} />
 
       <ConfirmDialog
         open={confirmDelete}

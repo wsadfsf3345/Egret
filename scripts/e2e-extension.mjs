@@ -188,7 +188,7 @@ try {
     const b = value & 255;
     return Math.max(r, g, b) - Math.min(r, g, b) <= 20;
   });
-  check(aboutVersion.includes('v0.0.7') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
+  check(aboutVersion.includes('v0.0.8') && (await page.locator('.about-folder-art').count()) === 1, `帮助 → 关于打开侧边栏并显示版本（${aboutVersion}）与文件夹图片`);
   check(allGray, '关于侧边栏文件夹图片已替换为灰色调');
   await page.screenshot({ path: join(shotsDir, '00-about-sidebar.png') });
   await page.locator('.side-panel .side-panel-header .icon-btn').click();
@@ -1614,6 +1614,267 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
   check((await page.locator('.tabs-overflow-popover').count()) === 0, '按 Esc 关闭标签页溢出弹窗');
+
+  /* ---------------- Tools menu ----------------------------------- */
+  await page.locator('.app-menubar .menubar-btn', { hasText: '工具' }).click();
+  await page.waitForSelector('.tools-menu');
+  const toolMenuItems = (await page.locator('.tools-menu .dropdown-item').allInnerTexts()).map((text) =>
+    text.replace(/\s+/g, ' ').trim(),
+  );
+  check(
+    ['JSON 格式化', '正则测试', '生成 Markdown 文档', '批量请求', '闹钟'].every((label) =>
+      toolMenuItems.some((item) => item.includes(label)),
+    ),
+    `工具菜单提供 JSON 格式化 / 正则测试 / 生成 Markdown 文档 / 批量请求 / 闹钟（${toolMenuItems.length} 项）`,
+  );
+  const placeholderLabels = (await page.locator('.app-menubar .menubar-btn-placeholder').allInnerTexts())
+    .map((text) => text.trim())
+    .join(',');
+  check(placeholderLabels === '工作区,高级', `标题栏仅保留工作区与高级占位菜单（${placeholderLabels}）`);
+  await page.screenshot({ path: join(shotsDir, '15-tools-menu.png') });
+
+  // JSON formatter.
+  await page.locator('.tools-menu [data-tool="json"]').click();
+  await page.waitForSelector('.json-tool-dialog');
+  await page.locator('.json-tool-dialog [data-json-input]').fill('{"a": }');
+  await page.locator('.json-tool-dialog [data-json-format]').click();
+  await page.waitForTimeout(150);
+  const jsonError = await page.locator('.json-tool-dialog [data-json-error]').innerText().catch(() => '');
+  check(jsonError.includes('JSON 解析失败'), `JSON 格式化对无效输入显示中文错误（${jsonError}）`);
+  await page.locator('.json-tool-dialog [data-json-sample]').click();
+  await page.locator('.json-tool-dialog [data-json-format]').click();
+  await page.waitForTimeout(150);
+  const jsonPretty = await page.locator('.json-tool-dialog [data-json-output]').inputValue();
+  check(
+    jsonPretty.includes('\n  "name": "Egret API Studio"') && jsonPretty.includes('\n  "features": ['),
+    'JSON 格式化按 2 空格缩进输出结果',
+  );
+  await page.locator('.json-tool-dialog [data-json-sort]').check();
+  await page.locator('.json-tool-dialog [data-json-format]').click();
+  await page.waitForTimeout(150);
+  const jsonSorted = await page.locator('.json-tool-dialog [data-json-output]').inputValue();
+  check(
+    jsonSorted.indexOf('"features"') < jsonSorted.indexOf('"name"') &&
+      jsonSorted.indexOf('"name"') < jsonSorted.indexOf('"nested"'),
+    'JSON 格式化支持递归键名排序',
+  );
+  await page.locator('.json-tool-dialog [data-json-minify]').click();
+  await page.waitForTimeout(150);
+  const jsonMinified = await page.locator('.json-tool-dialog [data-json-output]').inputValue();
+  const jsonSummary = await page.locator('.json-tool-dialog [data-json-summary]').innerText();
+  check(
+    !jsonMinified.includes('\n') && jsonMinified.startsWith('{"features":') && jsonSummary.includes('已压缩'),
+    'JSON 压缩移除空白并显示完成摘要',
+  );
+  await page.screenshot({ path: join(shotsDir, '15-tools-json.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.json-tool-dialog').count()) === 0, '按 Esc 关闭 JSON 格式化弹窗');
+
+  // Tools → Generate Markdown docs reuses the existing docs modal.
+  await page.locator('.app-menubar .menubar-btn', { hasText: '工具' }).click();
+  await page.locator('.tools-menu [data-tool="docs"]').click();
+  await page.waitForSelector('.docs-modal');
+  const toolDocsSubtitle = await page.locator('.docs-modal .modal-subtitle').innerText();
+  check(
+    toolDocsSubtitle.includes('默认工作区') && (await page.locator('.docs-modal .md-preview').count()) === 1,
+    `工具 → 生成 Markdown 文档复用现有 API 文档弹窗（${toolDocsSubtitle}）`,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.docs-modal').count()) === 0, '按 Esc 关闭 Markdown 文档弹窗');
+
+  // Regex tester.
+  await page.locator('.app-menubar .menubar-btn', { hasText: '工具' }).click();
+  await page.locator('.tools-menu [data-tool="regex"]').click();
+  await page.waitForSelector('.regex-tool-dialog');
+  await page.locator('.regex-tool-dialog [data-regex-sample]').click();
+  await page.waitForTimeout(200);
+  const regexSummary = await page.locator('.regex-tool-dialog [data-regex-summary]').innerText();
+  const regexMatches = await page.locator('.regex-tool-dialog [data-regex-match]').count();
+  const regexHighlights = await page.locator('.regex-tool-dialog [data-regex-highlight]').count();
+  const regexFirstMatch = await page.locator('.regex-tool-dialog [data-regex-match]').first().innerText();
+  check(
+    regexSummary.includes('2 处匹配') && regexMatches === 2 && regexHighlights === 2,
+    `正则测试实时匹配示例文本并高亮（${regexSummary.replace(/\s+/g, ' ')}）`,
+  );
+  check(
+    regexFirstMatch.includes('Egret-7') &&
+      regexFirstMatch.includes('组 1 = Egret') &&
+      regexFirstMatch.includes('组 2 = 7'),
+    '正则测试展示匹配文本与捕获组',
+  );
+  await page.locator('.regex-tool-dialog [data-regex-flag="i"]').click();
+  await page.waitForTimeout(200);
+  check(
+    (await page.locator('.regex-tool-dialog [data-regex-match]').count()) === 0 &&
+      (await page.locator('.regex-tool-dialog [data-regex-summary]').innerText()).includes('0 处匹配'),
+    '切换正则标志后实时更新匹配结果',
+  );
+  await page.locator('.regex-tool-dialog [data-regex-pattern]').fill('(');
+  await page.waitForTimeout(200);
+  const regexError = await page.locator('.regex-tool-dialog [data-regex-error]').innerText().catch(() => '');
+  check(regexError.includes('正则表达式无效'), `非法正则表达式显示错误提示（${regexError.slice(0, 40)}）`);
+  await page.screenshot({ path: join(shotsDir, '15-tools-regex-error.png') });
+  await page.locator('.regex-tool-dialog [data-regex-sample]').click();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(shotsDir, '15-tools-regex.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.regex-tool-dialog').count()) === 0, '按 Esc 关闭正则测试弹窗');
+
+  // Alarm tool: fixed mode check + countdown ringing after closing dialog.
+  await page.locator('.app-menubar .menubar-btn', { hasText: '工具' }).click();
+  await page.locator('.tools-menu [data-tool="alarm"]').click();
+  await page.waitForSelector('.alarm-dialog');
+  await page.locator('.alarm-dialog [data-alarm-mode="fixed"]').click();
+  await page.waitForTimeout(100);
+  check(
+    (await page.locator('.alarm-dialog [data-alarm-time]').count()) === 1 &&
+      (await page.locator('.alarm-dialog [data-alarm-clock]').innerText()).trim().length === 8,
+    '闹钟提供本地时钟与定点闹钟模式',
+  );
+  await page.locator('.alarm-dialog [data-alarm-mode="countdown"]').click();
+  await page.waitForTimeout(100);
+  await page.locator('.alarm-dialog [data-alarm-minutes]').fill('0');
+  await page.locator('.alarm-dialog [data-alarm-seconds]').fill('1');
+  await page.locator('.alarm-dialog [data-alarm-start]').click();
+  await page.waitForTimeout(120);
+  check(
+    (await page.locator('.alarm-dialog [data-alarm-status]').innerText()).includes('计时中'),
+    '闹钟倒计时开始后显示计时中状态',
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.alarm-dialog').count()) === 0, '闹钟弹窗可关闭并继续后台计时');
+  await page.waitForTimeout(1500);
+  const alarmToast = await page.locator('.toast-host').innerText().catch(() => '');
+  check(
+    alarmToast.includes('闹钟时间到'),
+    `闹钟到点在弹窗关闭后触发应用内提示（${alarmToast.replace(/\n/g, ' ').slice(0, 40)}）`,
+  );
+  await page.locator('.app-menubar .menubar-btn', { hasText: '工具' }).click();
+  await page.locator('.tools-menu [data-tool="alarm"]').click();
+  await page.waitForSelector('.alarm-dialog');
+  await page.waitForTimeout(250);
+  const alarmRinging = await page.locator('.alarm-dialog [data-alarm-display]').getAttribute('data-alarm-ringing');
+  check(
+    alarmRinging === 'true' && (await page.locator('.alarm-ringing-banner').count()) === 1,
+    '重新打开闹钟弹窗后仍处于响铃状态',
+  );
+  await page.screenshot({ path: join(shotsDir, '15-tools-alarm-ringing.png') });
+  await page.locator('.alarm-dialog [data-alarm-stop]').click();
+  await page.waitForTimeout(150);
+  check(
+    (await page.locator('.alarm-dialog [data-alarm-display]').getAttribute('data-alarm-ringing')) === 'false' &&
+      (await page.locator('.alarm-ringing-banner').count()) === 0,
+    '闹钟响铃可手动停止',
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // Batch requests: point two requests at the mock server, one at its 404 route.
+  await page.locator('.tree-request-row', { hasText: 'Mock 详情' }).click();
+  await page.waitForTimeout(250);
+  await urlInput.fill(`${base}/todos/1`);
+  await urlInput.press('Tab');
+  await page.waitForTimeout(150);
+  await page.locator('.tree-request-row', { hasText: '待办列表' }).click();
+  await page.waitForTimeout(250);
+  await urlInput.fill(`${base}/status/404`);
+  await urlInput.press('Tab');
+  await page.waitForTimeout(150);
+
+  await page.locator('.app-menubar .menubar-btn', { hasText: '工具' }).click();
+  await page.locator('.tools-menu [data-tool="batch"]').click();
+  await page.waitForSelector('.batch-tool-dialog');
+  const batchRowCount = await page.locator('.batch-tool-dialog [data-batch-request]').count();
+  const batchInitialSelected = await page.locator('.batch-tool-dialog [data-batch-selected]').innerText();
+  check(
+    batchRowCount >= 7 && batchInitialSelected.includes(`已选 ${batchRowCount} / ${batchRowCount}`),
+    `批量请求列出当前工作区请求并默认全选（${batchInitialSelected}）`,
+  );
+  await page.locator('.batch-tool-dialog [data-batch-clear]').click();
+  await page.waitForTimeout(100);
+  check(
+    (await page.locator('.batch-tool-dialog [data-batch-selected]').innerText()).includes(`已选 0 / ${batchRowCount}`) &&
+      (await page.locator('.batch-tool-dialog [data-batch-run]').isDisabled()),
+    '批量请求可清空选择并在未选择时禁用发送',
+  );
+  for (const name of ['Mock 详情', '待办列表', '菜单新建请求']) {
+    const row = page.locator('.batch-tool-dialog [data-batch-request]').filter({ hasText: name });
+    await row.locator('[data-batch-check]').check();
+  }
+  await page.locator('.batch-tool-dialog [data-batch-concurrency]').selectOption('2');
+  await page.waitForTimeout(100);
+  check(
+    (await page.locator('.batch-tool-dialog [data-batch-selected]').innerText()).includes(`已选 3 / ${batchRowCount}`),
+    '批量请求支持勾选指定请求并选择并发数',
+  );
+  await page.locator('.batch-tool-dialog [data-batch-run]').click();
+  await page.waitForFunction(
+    () => (document.querySelector('.batch-tool-dialog [data-batch-summary]')?.textContent ?? '').includes('已完成'),
+    undefined,
+    { timeout: 12000 },
+  );
+  await page.waitForTimeout(200);
+  const batchRowResults = page.locator('.batch-tool-dialog [data-batch-row]');
+  const batchResultCount = await batchRowResults.count();
+  const batchResultTexts = (await batchRowResults.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
+  const batchSummary = await page.locator('.batch-tool-dialog [data-batch-summary]').innerText();
+  check(
+    batchResultCount === 3 &&
+      batchResultTexts.some((text) => text.includes('Mock 详情') && text.includes('200')) &&
+      batchResultTexts.some((text) => text.includes('待办列表') && text.includes('404')),
+    `批量请求汇总状态码与耗时（${batchSummary}）`,
+  );
+  check(
+    batchResultTexts.some((text) => text.includes('菜单新建请求') && text.includes('GET 请求不能携带请求体')),
+    '批量请求汇总准备失败原因',
+  );
+  await page.screenshot({ path: join(shotsDir, '15-tools-batch.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.batch-tool-dialog').count()) === 0, '按 Esc 关闭批量请求弹窗');
+
+  // Batch results are appended to the workspace history.
+  await page.locator('.sidebar-view-btn').click();
+  await page.locator('.sidebar-view-menu .dropdown-item', { hasText: '历史' }).click();
+  await page.waitForTimeout(300);
+  const batchHistoryTexts = (await page.locator('.history-row').allInnerTexts())
+    .slice(0, 3)
+    .map((text) => text.replace(/\s+/g, ' ').trim());
+  check(
+    batchHistoryTexts.some((text) => text.includes('Mock 详情')) &&
+      batchHistoryTexts.some((text) => text.includes('待办列表')) &&
+      batchHistoryTexts.some((text) => text.includes('菜单新建请求')),
+    '批量请求结果写入当前工作区调用历史',
+  );
+  await page.locator('.sidebar-view-btn').click();
+  await page.locator('.sidebar-view-menu .dropdown-item', { hasText: '资源管理器' }).click();
+  await page.waitForTimeout(200);
+
+  /* ---------------- Extensions menu (preview only) ---------------- */
+  await page.locator('.app-menubar .menubar-btn', { hasText: '扩展' }).click();
+  await page.waitForSelector('.extensions-dialog');
+  const extensionNotice = await page.locator('.extensions-dialog [data-extensions-notice]').innerText();
+  const extensionCards = await page.locator('.extensions-dialog [data-extension-card]').count();
+  const disabledInstalls = await page.locator('.extensions-dialog [data-extension-install]:disabled').count();
+  check(
+    extensionNotice.includes('当前以浏览器扩展方式运行，暂不支持扩展'),
+    '扩展菜单提示当前以浏览器扩展方式运行、暂不支持扩展',
+  );
+  check(extensionCards === 4 && disabledInstalls === 4, '扩展中心仅展示前端样式预览卡片且安装按钮禁用');
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: join(shotsDir, '16-extensions.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check((await page.locator('.extensions-dialog').count()) === 0, '按 Esc 关闭扩展弹窗');
+  await page.locator('.app-menubar .menubar-btn', { hasText: '扩展' }).click();
+  await page.waitForSelector('.extensions-dialog');
+  await page.locator('.extensions-dialog [data-extensions-close]').click();
+  await page.waitForTimeout(150);
+  check((await page.locator('.extensions-dialog').count()) === 0, '扩展弹窗可通过「知道了」按钮关闭');
 
   await page.screenshot({ path: join(shotsDir, '09-final.png') });
 
